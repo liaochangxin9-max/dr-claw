@@ -17,6 +17,7 @@ import {
   getTotalAttachmentBytes,
 } from './attachments';
 import type { T3Strings } from './i18n';
+import { summarizeProviderQuota, type ProviderUsageEntry } from './useModelQuotas';
 import {
   normalizeProviderLogoKey,
   type T3ModelOption,
@@ -32,6 +33,7 @@ interface T3ComposerProps {
   models: T3ModelOption[];
   selectedModel: string;
   selectedEffort: string;
+  quotaProviders?: ProviderUsageEntry[] | null;
   onModelChange: (model: string) => void;
   onEffortChange: (effort: string) => void;
   canSend: boolean;
@@ -53,6 +55,7 @@ export default function T3Composer({
   models,
   selectedModel,
   selectedEffort,
+  quotaProviders = null,
   onModelChange,
   onEffortChange,
   canSend,
@@ -303,6 +306,13 @@ export default function T3Composer({
                   {models.map((item) => {
                     const isSelected = item.model === selectedModel;
                     const logoKey = normalizeProviderLogoKey(item.provider, item.model);
+                    const quota = summarizeProviderQuota(quotaProviders, item.provider, item.model, strings.isZh);
+                    const quotaTone =
+                      quota.severity === 'depleted'
+                        ? 'text-destructive font-medium'
+                        : quota.severity === 'warn'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-muted-foreground';
                     return (
                       <button
                         key={`${item.provider}:${item.model}`}
@@ -329,6 +339,11 @@ export default function T3Composer({
                           <span className="block truncate text-[10px] text-muted-foreground">
                             {item.provider}
                           </span>
+                          {quota.compactText && (
+                            <span className={`block truncate text-[10px] tabular-nums ${quotaTone}`}>
+                              {quota.compactText}
+                            </span>
+                          )}
                         </span>
                         {isSelected && <Check className="h-3.5 w-3.5 shrink-0" />}
                       </button>

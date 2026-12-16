@@ -13,6 +13,7 @@ import T3Composer from './T3Composer';
 import T3MessageList from './T3MessageList';
 import T3StatusBanner from './T3StatusBanner';
 import T3TopBar from './T3TopBar';
+import { useModelQuotas } from './useModelQuotas';
 import {
   getPollIntervalMs,
   isChatTurnSettled,
@@ -67,6 +68,7 @@ export default function T3Chat({
   sendByCtrlEnter = false,
 }: T3ChatProps) {
   const strings = useT3Strings();
+  const quotas = useModelQuotas();
   const initialDraftText = typeof initialText === 'string' && initialText.trim() ? initialText : '';
 
   // Overview state
@@ -765,6 +767,11 @@ export default function T3Chat({
     strings,
   ]);
 
+  const currentModelDef = useMemo(
+    () => models.find((item) => item.model === selectedModel) || null,
+    [models, selectedModel],
+  );
+
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full w-full overflow-hidden bg-background text-foreground">
       <T3TopBar
@@ -772,6 +779,14 @@ export default function T3Chat({
         models={models}
         activeChatId={activeChatId}
         activeChat={activeChat}
+        selectedProvider={currentModelDef?.provider}
+        selectedModel={selectedModel}
+        quotaProviders={quotas.providers}
+        quotaLoading={quotas.loading}
+        quotaError={quotas.error}
+        onRefreshQuota={() => {
+          void quotas.refresh(true);
+        }}
         isSubmitting={isSubmitting}
         isRefreshing={isRefreshing}
         strings={strings}
@@ -823,6 +838,7 @@ export default function T3Chat({
         models={models}
         selectedModel={selectedModel}
         selectedEffort={selectedEffort}
+        quotaProviders={quotas.providers}
         onModelChange={handleModelChange}
         onEffortChange={handleEffortChange}
         canSend={canSend}
