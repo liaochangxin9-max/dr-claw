@@ -47,6 +47,12 @@ export interface T3Strings {
   emptySubtitle: string;
   emptyHintSwitch: string;
   emptyHintAttach: string;
+  starterHeading: string;
+  starterPrompts: Array<{ id: string; label: string; prompt: string }>;
+  projectFilesButton: string;
+  projectFilesSearch: string;
+  projectFilesLoading: string;
+  projectFilesEmpty: string;
   loadingOverview: string;
   loadingChat: string;
   unavailableTitle: string;
@@ -207,7 +213,39 @@ export function buildT3Strings(language?: string): T3Strings {
       emptyTitle: 'T3 跨模型对话',
       emptySubtitle: '在同一段研究对话中按轮选择不同模型与推理强度，历史与上下文由 T3 托管。',
       emptyHintSwitch: '轮次结束后可自由切换模型',
-      emptyHintAttach: '支持附加纯文本文件（≤ 64 KiB）',
+      emptyHintAttach: '支持附加文本附件或 @ 引用项目文件',
+      starterHeading: '常用科研与改稿指令（点击填入输入框，不自动发送）',
+      starterPrompts: [
+        {
+          id: 'revise-manuscript',
+          label: '✍️ 逐段改稿润色',
+          prompt: '请先阅读项目中的写作规范与术语表（如 AGENTS_论文写作.md），再帮我逐段审阅并润色以下段落（保持公式、数值和术语口径一致，先列出修改建议再改稿）：\n\n',
+        },
+        {
+          id: 'advisor-comments',
+          label: '🧾 逐条回复批注',
+          prompt: '请阅读当前项目中的老师/审稿人批注稿，按条整理核心问题、核对代码与实验依据，并给出逐条回复与正文修改方案：\n\n',
+        },
+        {
+          id: 'verify-numbers',
+          label: '🔍 核对公式与数值',
+          prompt: '请核对论文正文与实验代码、结果表（如 01_论文已采用实验、决策记录.tsv）中的符号、公式和关键数值是否一致，列出全部差异与依据：',
+        },
+        {
+          id: 'lit-notes',
+          label: '📚 精读文献并入库',
+          prompt: '请精读我指定的文献并输出结构化精读笔记与文献对照表，保存到 Survey/reports/（或项目文献目录），便于在「文献」页中直接预览：\n\n',
+        },
+        {
+          id: 'mermaid-map',
+          label: '📊 生成研究图谱',
+          prompt: '请围绕当前论文的文献脉络或方法逻辑生成一份 Mermaid（.mmd）图谱，保存到 Survey/knowledge-map.mmd，以便在「文献 → 图谱」中可视化查看：',
+        },
+      ],
+      projectFilesButton: '引用项目文件（可直接读取 .docx / .pdf / .py / .tsv）',
+      projectFilesSearch: '搜索项目文件（如 当前稿、.docx、.py、.tsv）…',
+      projectFilesLoading: '正在扫描项目文件…',
+      projectFilesEmpty: '未找到匹配的项目文件',
       loadingOverview: '正在连接 T3…',
       loadingChat: '正在加载对话记录…',
       unavailableTitle: 'T3 服务暂不可用',
@@ -291,7 +329,39 @@ export function buildT3Strings(language?: string): T3Strings {
     emptyTitle: 'T3 Multi-Model Chat',
     emptySubtitle: 'Switch models and reasoning effort between turns within a single T3-managed conversation.',
     emptyHintSwitch: 'Switch models after each turn settles',
-    emptyHintAttach: 'Plain-text attachments up to 64 KiB',
+    emptyHintAttach: 'Plain-text attachments or @ project files',
+    starterHeading: 'Quick research & revision starters (fills input without sending)',
+    starterPrompts: [
+      {
+        id: 'revise-manuscript',
+        label: '✍️ Revise Manuscript',
+        prompt: 'Please check the project writing rules and glossary first, then review and polish the following manuscript passage while preserving notation and numerical consistency:\n\n',
+      },
+      {
+        id: 'advisor-comments',
+        label: '🧾 Address Comments',
+        prompt: 'Please inspect the reviewer/advisor comments in this project, verify each point against our code and results, and propose point-by-point responses and text edits:\n\n',
+      },
+      {
+        id: 'verify-numbers',
+        label: '🔍 Verify Equations & Data',
+        prompt: 'Please cross-check all equations, symbols, and numerical values in the manuscript against our experiment scripts and result tables, and list any discrepancies:',
+      },
+      {
+        id: 'lit-notes',
+        label: '📚 Literature Synthesis',
+        prompt: 'Please synthesize the target paper(s) into structured reading notes and a comparison table saved under Survey/reports/ so they appear in the Literature tab:\n\n',
+      },
+      {
+        id: 'mermaid-map',
+        label: '📊 Knowledge Graph',
+        prompt: 'Please create a Mermaid (.mmd) literature or methodology map for this project and save it to Survey/knowledge-map.mmd so it renders in Literature -> Graphs:',
+      },
+    ],
+    projectFilesButton: 'Reference project file (lets T3 read .docx / .pdf / .py directly)',
+    projectFilesSearch: 'Filter project files (e.g. .docx, .py, .tsv)…',
+    projectFilesLoading: 'Scanning project files…',
+    projectFilesEmpty: 'No matching project files',
     loadingOverview: 'Connecting to T3…',
     loadingChat: 'Loading conversation…',
     unavailableTitle: 'T3 Unavailable',

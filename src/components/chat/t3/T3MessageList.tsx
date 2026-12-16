@@ -20,6 +20,7 @@ interface T3MessageListProps {
   isLoadingChat: boolean;
   isSubmitting: boolean;
   strings: T3Strings;
+  onSelectStarterPrompt?: (prompt: string) => void;
 }
 
 function resolveModelDisplay(
@@ -146,6 +147,7 @@ export default function T3MessageList({
   isLoadingChat,
   isSubmitting,
   strings,
+  onSelectStarterPrompt,
 }: T3MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickyBottomRef = useRef(true);
@@ -216,7 +218,7 @@ export default function T3MessageList({
   if (messages.length === 0 && !isTurnActive) {
     return (
       <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-md text-center space-y-4">
+        <div className="w-full max-w-xl text-center space-y-4">
           <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-border bg-card shadow-sm">
             <Sparkles className="h-5 w-5 text-foreground" />
           </div>
@@ -238,6 +240,23 @@ export default function T3MessageList({
               {strings.emptyHintAttach}
             </span>
           </div>
+          {onSelectStarterPrompt && strings.starterPrompts.length > 0 && (
+            <div className="pt-3 space-y-2">
+              <p className="text-[11px] text-muted-foreground">{strings.starterHeading}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {strings.starterPrompts.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectStarterPrompt(item.prompt)}
+                    className="inline-flex items-center rounded-full border border-border/80 bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     );

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { t3Excerpt } from '../../t3Entry';
+import { buildT3Strings } from '../i18n';
+import { collectProjectFilePaths } from '../T3Composer';
 import {
   MAX_ATTACHMENT_BYTES,
   composeTurnText,
@@ -132,5 +134,31 @@ describe('T3 status & link helpers', () => {
         { id: 'new', title: 'New', updatedAt: '2026-12-17T01:00:00Z', model: 'b', effort: 'high' },
       ])?.id,
     ).toBe('new');
+  });
+
+  it('provides localized research starter prompts and filters project file picker paths safely', () => {
+    const zh = buildT3Strings('zh-CN');
+    const en = buildT3Strings('en-US');
+    expect(zh.starterPrompts.length).toBe(5);
+    expect(en.starterPrompts.length).toBe(5);
+
+    const paths = collectProjectFilePaths([
+      {
+        name: '03_论文版本',
+        type: 'directory',
+        children: [
+          { name: '当前稿.docx', type: 'file' },
+          { name: '~$当前稿.docx', type: 'file' },
+        ],
+      },
+      {
+        name: '.pytest_cache',
+        type: 'directory',
+        children: [{ name: 'README.md', type: 'file' }],
+      },
+      { name: '决策记录.tsv', type: 'file' },
+      { name: '.gitignore', type: 'file' },
+    ]);
+    expect(paths).toEqual(['03_论文版本/当前稿.docx', '决策记录.tsv']);
   });
 });
