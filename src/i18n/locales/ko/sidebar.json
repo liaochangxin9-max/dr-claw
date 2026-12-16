@@ -17,7 +17,7 @@
     "projects": "프로젝트",
     "noMatchingProjects": "일치하는 프로젝트 없음",
     "tryDifferentSearch": "검색어를 변경해보세요",
-    "runClaudeCli": "프로젝트 디렉토리에서 Claude CLI를 실행하여 시작하세요"
+    "runClaudeCli": "위 '새 프로젝트'를 눌러 기존 연구 작업 공간을 추가하거나 새 프로젝트를 만드세요"
   },
   "app": {
     "title": "Dr. Claw",

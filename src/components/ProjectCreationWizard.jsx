@@ -208,14 +208,18 @@ const ProjectCreationWizard = ({ onClose, onProjectCreated }) => {
       }
       setStep(2);
     } else if (step === 2) {
-      if (!workspacePath.trim()) {
+      const cleanedPath = workspacePath.trim().replace(/^["']+|["']+$/g, '').trim();
+      if (!cleanedPath) {
         setError(t('projectWizard.errors.providePath'));
         return;
+      }
+      if (cleanedPath !== workspacePath) {
+        setWorkspacePath(cleanedPath);
       }
 
       // If no project name specified, use the last part of path
       if (!projectName.trim()) {
-        const parts = workspacePath.split(/[\\/]/).filter(Boolean);
+        const parts = cleanedPath.split(/[\\/]/).filter(Boolean);
         if (parts.length > 0) {
           setProjectName(parts[parts.length - 1]);
         }
@@ -238,7 +242,7 @@ const ProjectCreationWizard = ({ onClose, onProjectCreated }) => {
     try {
       const payload = {
         workspaceType,
-        path: workspacePath.trim(),
+        path: workspacePath.trim().replace(/^["']+|["']+$/g, '').trim(),
         displayName: projectName.trim(),
       };
 
@@ -537,7 +541,7 @@ const ProjectCreationWizard = ({ onClose, onProjectCreated }) => {
                       type="text"
                       id="workspace-project-path"
                       value={workspacePath}
-                      onChange={(e) => setWorkspacePath(e.target.value.replace(/^"(.+)"$/, '$1'))}
+                      onChange={(e) => setWorkspacePath(e.target.value.trim().replace(/^["']+|["']+$/g, ''))}
                       placeholder={workspaceType === 'existing' ? '/path/to/existing/workspace' : '/path/to/new/workspace'}
                       className="w-full"
                     />
