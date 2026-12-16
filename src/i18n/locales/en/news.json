@@ -2,9 +2,11 @@
   "hero": {
     "badge": "Research News",
     "title": "Research Feed",
-    "description": "Discover the latest from arXiv, HuggingFace, GitHub, WeChat 公众号, X, and Xiaohongshu — automatically scored by relevance, recency, popularity, and quality."
+    "description": "Track latest papers from Transportation Journals (OpenAlex free API), arXiv, GitHub, WeChat, X, and HuggingFace — scored locally with zero LLM quota usage."
   },
   "sources": {
+    "transportJournals": "Transport Journals",
+    "transportJournalsFeed": "Transportation & Transit Journals (OpenAlex · 0 quota)",
     "arxiv": "arXiv",
     "huggingface": "HuggingFace",
     "huggingfaceFeed": "HF Hub & Daily Papers",
@@ -60,6 +62,15 @@
   },
   "setup": {
     "title": "Setup Guide",
+    "transport_journals": {
+      "steps": [
+        "Fetches recent articles directly from the free OpenAlex public API by journal ISSN — no API key and zero LLM token usage",
+        "Preloaded with core transportation journals (TS, TR-A/B/C/D/E, IEEE T-ITS, Transportmetrica A/B, Public Transport)",
+        "Open \"Settings\" to customize journal ISSNs, lookback days, and your transit/OR research keywords",
+        "Click \"Start Search\" to fetch and score the latest articles locally"
+      ],
+      "note": "Local keyword + recency scoring only — consumes zero model quota."
+    },
     "arxiv": {
       "steps": [
         "Click \"Settings\" to configure your research domains and keywords",
@@ -118,6 +129,10 @@
     "poweredBy": "Powered by"
   },
   "settings": {
+    "transportJournalsTitle": "Transportation Journals Settings (OpenAlex)",
+    "transportJournalsIssns": "Journal ISSN List",
+    "transportJournalsIssnsHelp": "One per line (format: ISSN | Journal Name, e.g. 0041-1655 | Transportation Science).",
+    "transportJournalsLookback": "Lookback Days",
     "arxivTitle": "arXiv Settings",
     "huggingfaceTitle": "HuggingFace Settings",
     "githubTitle": "GitHub Settings",

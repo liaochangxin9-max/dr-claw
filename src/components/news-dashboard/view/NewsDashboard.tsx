@@ -8,13 +8,14 @@ import UnifiedFeed from './UnifiedFeed';
 import { useNewsDashboardData } from './useNewsDashboardData';
 import type { NewsSourceKey } from './useNewsDashboardData';
 
-const ALL_SOURCES: NewsSourceKey[] = ['arxiv', 'huggingface', 'github', 'wechat', 'x', 'xiaohongshu'];
+const ALL_SOURCES: NewsSourceKey[] = ['transport_journals', 'arxiv', 'github', 'wechat', 'huggingface', 'x', 'xiaohongshu'];
 
 const SOURCE_LABEL_KEYS: Record<NewsSourceKey, string> = {
+  transport_journals: 'sources.transportJournals',
   arxiv: 'sources.arxiv',
-  huggingface: 'sources.huggingface',
   github: 'sources.github',
   wechat: 'sources.wechatShort',
+  huggingface: 'sources.huggingface',
   x: 'sources.x',
   xiaohongshu: 'sources.xiaohongshuShort',
 };
@@ -39,7 +40,7 @@ export default function NewsDashboard() {
     clearResults,
   } = useNewsDashboardData();
 
-  const [activeSource, setActiveSource] = useState<NewsSourceKey>('arxiv');
+  const [activeSource, setActiveSource] = useState<NewsSourceKey>('transport_journals');
   const [settingsSource, setSettingsSource] = useState<NewsSourceKey | null>(null);
 
   const handleSearch = useCallback(() => {
@@ -85,6 +86,8 @@ export default function NewsDashboard() {
         <footer className="flex items-center justify-center gap-2 pb-6 pt-2 text-xs text-muted-foreground">
           <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
             {t('footer.poweredBy')}
+            <a href="https://openalex.org" target="_blank" rel="noopener noreferrer" className="font-medium text-muted-foreground/80 hover:text-foreground transition-colors">OpenAlex</a>
+            <span>&middot;</span>
             <a href="https://arxiv.org" target="_blank" rel="noopener noreferrer" className="font-medium text-muted-foreground/80 hover:text-foreground transition-colors">arXiv</a>
             <span>&middot;</span>
             <a href="https://huggingface.co" target="_blank" rel="noopener noreferrer" className="font-medium text-muted-foreground/80 hover:text-foreground transition-colors">HuggingFace</a>

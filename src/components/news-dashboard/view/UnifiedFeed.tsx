@@ -14,6 +14,7 @@ import SourceIcon from './SourceIcon';
 import type { NewsSourceKey, SearchResults } from './useNewsDashboardData';
 
 const SOURCE_LABEL_KEYS: Record<NewsSourceKey, string> = {
+  transport_journals: 'sources.transportJournalsFeed',
   arxiv: 'sources.arxiv',
   huggingface: 'sources.huggingfaceFeed',
   github: 'sources.githubFeed',
@@ -23,6 +24,7 @@ const SOURCE_LABEL_KEYS: Record<NewsSourceKey, string> = {
 };
 
 const SOURCE_BORDER_COLORS: Record<NewsSourceKey, string> = {
+  transport_journals: 'border-border',
   arxiv: 'border-border',
   huggingface: 'border-border',
   github: 'border-border',
@@ -32,6 +34,7 @@ const SOURCE_BORDER_COLORS: Record<NewsSourceKey, string> = {
 };
 
 const SOURCE_HEADER_COLORS: Record<NewsSourceKey, string> = {
+  transport_journals: 'text-foreground',
   arxiv: 'text-foreground',
   huggingface: 'text-foreground',
   github: 'text-foreground',
@@ -41,6 +44,7 @@ const SOURCE_HEADER_COLORS: Record<NewsSourceKey, string> = {
 };
 
 const SOURCE_BADGE_COLORS: Record<NewsSourceKey, string> = {
+  transport_journals: 'text-muted-foreground',
   arxiv: 'text-muted-foreground',
   huggingface: 'text-muted-foreground',
   github: 'text-muted-foreground',

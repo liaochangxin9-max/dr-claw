@@ -22,11 +22,13 @@ import WorkbenchDialog from '../../ui/WorkbenchDialog';
 import type { NewsSourceKey, ResearchDomain, SourceInfo } from './useNewsDashboardData';
 
 const ARXIV_CATEGORIES = [
+  'math.OC', 'cs.SY', 'physics.soc-ph', 'stat.AP',
   'cs.AI', 'cs.LG', 'cs.CL', 'cs.CV', 'cs.MM', 'cs.MA', 'cs.RO',
   'cs.IR', 'cs.NE', 'cs.SE', 'stat.ML', 'eess.AS', 'eess.IV',
 ];
 
 const SOURCE_TITLE_KEYS: Record<NewsSourceKey, string> = {
+  transport_journals: 'settings.transportJournalsTitle',
   arxiv: 'settings.arxivTitle',
   huggingface: 'settings.huggingfaceTitle',
   github: 'settings.githubTitle',
@@ -557,6 +559,55 @@ export default function SourceSettingsDialog({
       <div className="space-y-5">
         {error && <div role="alert" className="rounded-md border border-destructive/30 p-3 text-sm">{error}</div>}
         {configDirty && <div className="flex justify-end"><Button size="sm" onClick={onSave}>{t('actions.save')}</Button></div>}
+
+        {/* Transport Journals: OpenAlex zero-quota journal ISSN list & lookback */}
+        {sourceKey === 'transport_journals' && (
+          <div className="space-y-3">
+            <div className="rounded-lg border border-border/40 bg-background/50 p-3.5 space-y-2">
+              <label className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground/70">
+                {t('settings.transportJournalsIssns')}
+              </label>
+              <p className="text-xs text-muted-foreground/80">
+                {t('settings.transportJournalsIssnsHelp')}
+              </p>
+              <textarea
+                rows={6}
+                value={typeof config.journals === 'string' ? config.journals : ''}
+                onChange={(e) => updateField('journals', e.target.value)}
+                spellCheck={false}
+                className="w-full rounded-lg border border-border/50 bg-background px-3 py-2 text-xs font-mono leading-relaxed focus:border-primary/40 focus:outline-none focus:ring-1 focus:ring-primary/20"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-lg border border-border/40 bg-background/50 p-3.5">
+                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground/70">
+                  {t('settings.transportJournalsLookback')}
+                </label>
+                <EditableNumberInput
+                  value={config.lookback_days}
+                  min={7}
+                  max={365}
+                  fallback={90}
+                  onCommit={(val) => updateField('lookback_days', val)}
+                  className="mt-1.5 w-full rounded-lg border border-border/50 bg-background px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="rounded-lg border border-border/40 bg-background/50 p-3.5">
+                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground/70">
+                  {t('settings.maxResults')}
+                </label>
+                <EditableNumberInput
+                  value={config.max_results}
+                  min={20}
+                  max={300}
+                  fallback={150}
+                  onCommit={(val) => updateField('max_results', val)}
+                  className="mt-1.5 w-full rounded-lg border border-border/50 bg-background px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Authentication — CLI-based, auto-extracts browser cookies */}
         {sourceKey === 'x' && (
