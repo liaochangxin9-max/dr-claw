@@ -91,6 +91,8 @@ type SidebarTab = 'context' | 'research' | 'files' | 'shell' | 'git';
 function ChatInterface({
   researchTaskDraft,
   onConsumeResearchTaskDraft,
+  pendingT3Chat,
+  onConsumePendingT3Chat,
   selectedProject,
   selectedSession,
   ws,
@@ -126,7 +128,7 @@ function ChatInterface({
   const mobileToolsTrigger = useRef<HTMLButtonElement>(null);
   const [isShellEditPromptOpen, setIsShellEditPromptOpen] = useState(false);
   const [editingFile, setEditingFile] = useState<EditingFile | null>(null);
-  const [t3, setT3] = useState<{ initialText: string; task?: { text: string } } | null>(null);
+  const [t3, setT3] = useState<{ initialText: string; initialChatId?: string; task?: { text: string } } | null>(null);
 
   const handleFileOpen = useCallback((filePath: string, diffInfo?: unknown) => {
     const root = selectedProject?.fullPath || selectedProject?.path || '';
@@ -663,6 +665,35 @@ function ChatInterface({
     setT3(null);
   }, [selectedSession?.id, selectedProject?.name]);
 
+  const confirmT3Access = useCallback(() => {
+    const key = 'dr-claw-t3-access-ack';
+    try {
+      if (typeof window !== 'undefined' && window.sessionStorage?.getItem(key) === '1') {
+        return true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    const confirmed = window.confirm(t('common:t3.access'));
+    if (confirmed) {
+      try {
+        window.sessionStorage?.setItem(key, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return confirmed;
+  }, [t]);
+
+  useEffect(() => {
+    if (!pendingT3Chat || pendingT3Chat.projectName !== selectedProject?.name) return;
+    onConsumePendingT3Chat?.();
+    if (!t3Enabled) return;
+    if (!t3 && !confirmT3Access()) return;
+    setEditingFile(null);
+    setT3({ initialText: '', initialChatId: pendingT3Chat.chatId });
+  }, [pendingT3Chat, selectedProject?.name, onConsumePendingT3Chat, t3, confirmT3Access]);
+
   useEffect(() => {
     if (!editingFile) {
       return undefined;
@@ -834,7 +865,7 @@ function ChatInterface({
   }
 
   function openT3(continueNative: boolean) {
-    if (!window.confirm(t('common:t3.access'))) return;
+    if (!confirmT3Access()) return;
     setT3({ initialText: continueNative ? t3Excerpt(chatMessages, input) : '' });
   }
 
@@ -861,6 +892,7 @@ function ChatInterface({
               <LazyLoadBoundary resetKey={selectedProject.name} onClose={() => setT3(null)}>
                 <Suspense fallback={<p role="status">{t('common:mainContent.loading')}</p>}>
                   <T3Chat key={selectedProject.name} projectName={selectedProject.name} initialText={t3.initialText}
+                    initialChatId={t3.initialChatId}
                     taskDraft={t3.task} onExit={() => setT3(null)} sendByCtrlEnter={sendByCtrlEnter} />
                 </Suspense>
               </LazyLoadBoundary>

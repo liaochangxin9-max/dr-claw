@@ -100,6 +100,8 @@ function MainContent({
   const shouldShowTasksTab = false;
   const [researchTaskDraft, setResearchTaskDraft] = useState<ResearchTaskDraft | null>(null);
   const consumeResearchTaskDraft = useCallback(() => setResearchTaskDraft(null), []);
+  const [pendingT3Chat, setPendingT3Chat] = useState<{ projectName: string; chatId: string; nonce: number } | null>(null);
+  const consumePendingT3Chat = useCallback(() => setPendingT3Chat(null), []);
 
   const handleActivateBlankTab = useCallback(() => {
     if (selectedProject && onNewSession) {
@@ -398,6 +400,8 @@ function MainContent({
               {chatSelection.project && <ChatInterface
                 researchTaskDraft={researchTaskDraft}
                 onConsumeResearchTaskDraft={consumeResearchTaskDraft}
+                pendingT3Chat={pendingT3Chat}
+                onConsumePendingT3Chat={consumePendingT3Chat}
                 selectedProject={chatSelection.project}
                 selectedSession={chatSelection.session}
                 ws={ws}
@@ -435,6 +439,10 @@ function MainContent({
                 onContinue={(session) => {
                   if (session) onNavigateToSession(session.id, session.__provider, selectedProject.name);
                   else setActiveTab('chat');
+                }}
+                onOpenT3Chat={(chatId) => {
+                  setPendingT3Chat({ projectName: selectedProject.name, chatId, nonce: Date.now() });
+                  setActiveTab('chat');
                 }}
                 onNewSession={() => onNewSession?.(selectedProject)}
                 onPrepareTask={(prompt, stage) => {

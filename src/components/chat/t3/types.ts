@@ -1,6 +1,7 @@
 export interface T3ChatProps {
   projectName: string;
   initialText?: string;
+  initialChatId?: string | null;
   taskDraft?: { text: string };
   onExit: () => void;
   sendByCtrlEnter?: boolean;

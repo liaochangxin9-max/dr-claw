@@ -1,10 +1,34 @@
 import { api } from '../../../utils/api';
-import type { Project } from '../../../types/app';
+import { IS_PLATFORM } from '../../../constants/config';
+import type { Project, ProjectSession } from '../../../types/app';
 import type { TaskMasterTask } from '../../main-content/types/types';
+import { fetchT3Overview } from '../../chat/t3/api';
+import type { T3ChatSummary } from '../../chat/t3/types';
+import { sessionTime } from './projectSummary';
+import { stripInternalContextPrefix } from '../../../utils/sessionFormatting';
 
 export type OutputFile = { name: string; path: string; relativePath: string; modified?: number };
 type FileNode = { name: string; path: string; type: string; children?: FileNode[]; modified?: string | number };
-export type OverviewData = { tasks: TaskMasterTask[]; goal: string; files: OutputFile[]; errors: string[] };
+
+export type OverviewSessionItem =
+  | { kind: 'native'; id: string; title: string; subtitle: string; timestamp: number; session: ProjectSession }
+  | { kind: 't3'; id: string; title: string; subtitle: string; timestamp: number; chat: T3ChatSummary };
+
+export type OverviewData = {
+  tasks: TaskMasterTask[];
+  goal: string;
+  goalSourceFile?: string | null;
+  files: OutputFile[];
+  filesSource?: 'stage' | 'workspace';
+  t3Chats: T3ChatSummary[];
+  errors: string[];
+};
+
+const STAGE_OUTPUT_RE = /^(Survey|Research|Ideation|Experiment|Publication|Promotion|Presentation)\//;
+const EXCLUDED_DIRS_RE = /(^|\/)(node_modules|\.git|__pycache__|datasets|\.venv|venv|dist|build|\.next|\.cache|\.runtime|\.pipeline|\.claude|\.codex|\.cursor|\.t3|\.agents|\.gemini|\.codegraph|\.githooks|\.handoffs)\//i;
+const WORKSPACE_OUTPUT_EXT_RE = /\.(pdf|docx?|pptx?|tex|md|csv|tsv|xlsx?|png|jpe?g|svg|py|ipynb|r|bib)$/i;
+const GOAL_FALLBACK_CANDIDATES = ['readme.md', 'agents.md', 'claude.md'];
+const t3Enabled = !IS_PLATFORM && import.meta.env.VITE_DR_CLAW_T3_ENABLED !== '0';
 
 export function flattenFiles(nodes: FileNode[], root: string): OutputFile[] {
   const prefix = root.replace(/\\/g, '/').replace(/\/$/, '') + '/';
@@ -17,9 +41,117 @@ export function flattenFiles(nodes: FileNode[], root: string): OutputFile[] {
   });
 }
 
+function sortByModifiedDesc(list: OutputFile[]): OutputFile[] {
+  return [...list].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.relativePath.localeCompare(b.relativePath));
+}
+
+export function selectOutputFiles(allFiles: OutputFile[]): { files: OutputFile[]; filesSource: 'stage' | 'workspace' } {
+  const stageFiles = allFiles.filter(
+    file => STAGE_OUTPUT_RE.test(file.relativePath) && !EXCLUDED_DIRS_RE.test(file.relativePath),
+  );
+  if (stageFiles.length > 0) {
+    return { files: sortByModifiedDesc(stageFiles), filesSource: 'stage' };
+  }
+
+  const workspaceFiles = allFiles.filter(file => {
+    if (EXCLUDED_DIRS_RE.test(file.relativePath)) return false;
+    const base = file.relativePath.split('/').pop() || file.name;
+    if (base.startsWith('.') || base.startsWith('~$') || /^~WRL/i.test(base)) return false;
+    return WORKSPACE_OUTPUT_EXT_RE.test(base);
+  });
+  return {
+    files: sortByModifiedDesc(workspaceFiles),
+    filesSource: workspaceFiles.length > 0 ? 'workspace' : 'stage',
+  };
+}
+
+export function findGoalFallbackPath(allFiles: OutputFile[]): string | null {
+  const rootFiles = allFiles.filter(file => !file.relativePath.includes('/'));
+  for (const candidate of GOAL_FALLBACK_CANDIDATES) {
+    const match = rootFiles.find(file => file.relativePath.toLowerCase() === candidate);
+    if (match) return match.relativePath;
+  }
+  return null;
+}
+
+export function extractGoalFromMarkdown(markdown: string, maxLength = 280): string {
+  if (typeof markdown !== 'string' || !markdown.trim()) return '';
+  let text = markdown.replace(/^\uFEFF/, '');
+  // Strip YAML frontmatter
+  text = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  // Strip HTML comments
+  text = text.replace(/<!--[\s\S]*?-->/g, '');
+
+  const lines = text.split(/\r?\n/);
+  const parts: string[] = [];
+  let inCodeBlock = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (/^(`{3,}|~{3,})/.test(trimmed)) {
+      inCodeBlock = !inCodeBlock;
+      continue;
+    }
+    if (inCodeBlock || !trimmed) continue;
+    if (/^[-*_]{3,}$/.test(trimmed)) continue;
+    // Skip badge-only lines or bare images
+    if (/^(\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)|!\[[^\]]*\]\([^)]+\))+$/.test(trimmed)) continue;
+
+    const cleaned = trimmed
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^>\s?/, '')
+      .replace(/^[-*+]\s+/, '')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!cleaned) continue;
+    parts.push(cleaned);
+    if (parts.join(' ').length >= maxLength) break;
+  }
+
+  const combined = parts.join(' ').trim();
+  if (!combined) return '';
+  if (combined.length <= maxLength) return combined;
+  return `${combined.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+export function mergeOverviewSessions(
+  nativeSessions: ProjectSession[],
+  t3Chats: T3ChatSummary[],
+  defaultTitle: string,
+): OverviewSessionItem[] {
+  const nativeItems: OverviewSessionItem[] = nativeSessions.map(session => ({
+    kind: 'native',
+    id: `native:${session.__provider ?? 'unknown'}:${session.id}`,
+    title: stripInternalContextPrefix(session.title || session.summary || session.name || defaultTitle) || defaultTitle,
+    subtitle: session.__provider || 'session',
+    timestamp: sessionTime(session),
+    session,
+  }));
+
+  const t3Items: OverviewSessionItem[] = t3Chats
+    .filter(chat => !chat.isSubagent && !chat.archived)
+    .map(chat => {
+      const parsed = Date.parse(chat.updatedAt || '');
+      const modelSuffix = chat.model ? ` · ${chat.model}` : '';
+      return {
+        kind: 't3',
+        id: `t3:${chat.id}`,
+        title: (chat.title || '').trim() || defaultTitle,
+        subtitle: `T3${modelSuffix}`,
+        timestamp: Number.isFinite(parsed) ? parsed : 0,
+        chat,
+      };
+    });
+
+  return [...t3Items, ...nativeItems].sort((a, b) => b.timestamp - a.timestamp);
+}
+
 export async function loadOverview(project: Project): Promise<OverviewData> {
   const errors: string[] = [];
-  const [tasksResult, filesResult] = await Promise.allSettled([
+  const [tasksResult, filesResult, t3Result] = await Promise.allSettled([
     api.get(`/taskmaster/tasks/${encodeURIComponent(project.name)}`).then(async response => {
       if (!response.ok) throw new Error('tasks');
       const data = await response.json();
@@ -30,10 +162,16 @@ export async function loadOverview(project: Project): Promise<OverviewData> {
       const data = await response.json();
       return flattenFiles(Array.isArray(data) ? data : [], project.fullPath || project.path || '');
     }),
+    t3Enabled
+      ? fetchT3Overview(project.name).then(data => (data.available && Array.isArray(data.chats) ? data.chats : []))
+      : Promise.resolve([] as T3ChatSummary[]),
   ]);
   const tasks = tasksResult.status === 'fulfilled' ? tasksResult.value : (errors.push('tasks'), []);
   const allFiles = filesResult.status === 'fulfilled' ? filesResult.value : (errors.push('files'), []);
+  const t3Chats = t3Result.status === 'fulfilled' ? t3Result.value : [];
+
   let goal = '';
+  let goalSourceFile: string | null = null;
   if (allFiles.some(file => file.relativePath === '.pipeline/docs/research_brief.json')) {
     try {
       const response = await api.readFile(project.name, '.pipeline/docs/research_brief.json');
@@ -44,8 +182,26 @@ export async function loadOverview(project: Project): Promise<OverviewData> {
       goal = typeof value === 'string' ? value.trim() : '';
     } catch { errors.push('brief'); }
   }
-  const files = allFiles.filter(file => /^(Survey|Research|Ideation|Experiment|Publication|Promotion|Presentation)\//.test(file.relativePath)
-    && !/(^|\/)(node_modules|\.git|__pycache__|datasets)\//.test(file.relativePath));
-  files.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.relativePath.localeCompare(b.relativePath));
-  return { tasks, goal, files, errors };
+
+  if (!goal) {
+    const fallbackPath = findGoalFallbackPath(allFiles);
+    if (fallbackPath) {
+      try {
+        const response = await api.readFile(project.name, fallbackPath);
+        if (response.ok) {
+          const data = await response.json();
+          const excerpt = extractGoalFromMarkdown(data?.content || '');
+          if (excerpt) {
+            goal = excerpt;
+            goalSourceFile = fallbackPath;
+          }
+        }
+      } catch {
+        // Fallback doc read is best-effort
+      }
+    }
+  }
+
+  const { files, filesSource } = selectOutputFiles(allFiles);
+  return { tasks, goal, goalSourceFile, files, filesSource, t3Chats, errors };
 }

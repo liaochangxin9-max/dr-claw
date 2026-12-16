@@ -137,10 +137,13 @@ export interface Question {
 }
 
 export type ResearchTaskDraft = { projectName: string; prompt: string; stage?: string };
+export type PendingT3ChatTarget = { projectName: string; chatId: string; nonce: number };
 
 export interface ChatInterfaceProps {
   researchTaskDraft?: ResearchTaskDraft | null;
   onConsumeResearchTaskDraft?: () => void;
+  pendingT3Chat?: PendingT3ChatTarget | null;
+  onConsumePendingT3Chat?: () => void;
   selectedProject: Project | null;
   selectedSession: ProjectSession | null;
   ws: WebSocket | null;

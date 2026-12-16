@@ -1,13 +1,18 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, FileText, MessageSquare, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Project, ProjectSession } from '../../../types/app';
 import { Button } from '../../ui/button';
 import WorkbenchDialog from '../../ui/WorkbenchDialog';
 import { projectSummary } from '../utils/projectSummary';
-import { loadOverview, type OverviewData, type OutputFile } from '../utils/overviewData';
+import {
+  loadOverview,
+  mergeOverviewSessions,
+  type OverviewData,
+  type OverviewSessionItem,
+  type OutputFile,
+} from '../utils/overviewData';
 import { formatTimeAgo } from '../../../utils/dateUtils';
-import { stripInternalContextPrefix } from '../../../utils/sessionFormatting';
 
 import { useResearchStatus } from '../utils/useResearchStatus';
 import ResearchStatusLabel from './ResearchStatusLabel';
@@ -15,9 +20,16 @@ import ResearchStatusLabel from './ResearchStatusLabel';
 const ResearchLab = lazy(() => import('../../ResearchLab'));
 const CodeEditor = lazy(() => import('../../CodeEditor'));
 const FilePreview = lazy(() => import('../../chat/view/subcomponents/ChatContextFilePreview'));
-type Props = { project: Project; processingSessions: Set<string>; onContinue: (session?: ProjectSession) => void; onNewSession: () => void; onPrepareTask: (prompt: string, stage?: string) => void };
+type Props = {
+  project: Project;
+  processingSessions: Set<string>;
+  onContinue: (session?: ProjectSession) => void;
+  onOpenT3Chat?: (chatId: string) => void;
+  onNewSession: () => void;
+  onPrepareTask: (prompt: string, stage?: string) => void;
+};
 
-export default function ProjectOverview({ project, processingSessions, onContinue, onNewSession, onPrepareTask }: Props) {
+export default function ProjectOverview({ project, processingSessions, onContinue, onOpenT3Chat, onNewSession, onPrepareTask }: Props) {
   const { t } = useTranslation('common');
   const [data, setData] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,7 +51,23 @@ export default function ProjectOverview({ project, processingSessions, onContinu
   const current = tasks.find(task => task.status === 'in-progress') ?? tasks.find(task => task.status === 'pending');
   const stage = typeof current?.stage === 'string' ? current.stage : '';
   const stageKey = stage === 'research' ? 'survey' : stage === 'presentation' ? 'promotion' : stage;
-  const latest = summary.sessions[0];
+  const recentSessions = useMemo(
+    () => mergeOverviewSessions(summary.sessions, data?.t3Chats ?? [], t('mainContent.newSession')),
+    [summary.sessions, data?.t3Chats, t],
+  );
+  const latestItem = recentSessions[0];
+  const openSessionItem = (item?: OverviewSessionItem) => {
+    if (!item) {
+      onNewSession();
+      return;
+    }
+    if (item.kind === 't3') {
+      if (onOpenT3Chat) onOpenT3Chat(item.chat.id);
+      else onContinue();
+      return;
+    }
+    onContinue(item.session);
+  };
   const closeFile = () => { setFile(null); setEditingFile(null); requestAnimationFrame(() => fileTrigger.current?.focus()); };
   const sectionError = (key: string) => data?.errors.includes(key) ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{t('workbench.loadError')} <button className="underline" onClick={() => setRefresh(n => n + 1)}>{t('buttons.retry')}</button></p> : null;
   return (
@@ -52,11 +80,18 @@ export default function ProjectOverview({ project, processingSessions, onContinu
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" size="icon" aria-label={t('buttons.refresh')} disabled={loading} onClick={() => setRefresh(n => n + 1)}><RefreshCw className={loading ? 'animate-spin' : ''} /></Button>
-            <Button onClick={() => latest ? onContinue(latest) : onNewSession()}>{t(latest ? 'workbench.continueResearch' : 'workbench.startResearch')}<ArrowRight /></Button>
+            <Button onClick={() => openSessionItem(latestItem)}>{t(latestItem ? 'workbench.continueResearch' : 'workbench.startResearch')}<ArrowRight /></Button>
           </div>
         </header>
         <section className="mt-6 border-y border-border py-5" aria-busy={loading}>
-          <h2 className="text-base font-medium">{t('workbench.researchGoal')}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-medium">{t('workbench.researchGoal')}</h2>
+            {!loading && data?.goalSourceFile && (
+              <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                {t('workbench.goalFromDoc', { file: data.goalSourceFile })}
+              </span>
+            )}
+          </div>
           {sectionError('brief')}
           <p className="mt-2 max-w-3xl whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{loading ? t('mainContent.loading') : data?.goal || t('workbench.noGoal')}</p>
         </section>
@@ -82,15 +117,36 @@ export default function ProjectOverview({ project, processingSessions, onContinu
           <section className="min-w-0">
             <div className="flex items-center justify-between gap-3"><h2 className="text-base font-medium">{t('workbench.recentSessions')}</h2><Button variant="ghost" size="sm" onClick={onNewSession}>{t('mainContent.newSession')}</Button></div>
             <div className="mt-2 divide-y divide-border">
-              {summary.sessions.slice(0, 4).map(session => <button key={`${session.__provider}:${session.id}`} onClick={() => onContinue(session)} className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1"><span className="block truncate text-sm">{stripInternalContextPrefix(session.title || session.summary || session.name || t('mainContent.newSession'))}</span><span className="mt-1 block text-xs text-muted-foreground">{session.__provider}</span></span><ArrowRight className="h-4 w-4 shrink-0" />
+              {recentSessions.slice(0, 6).map(item => <button key={item.id} onClick={() => openSessionItem(item)} className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
+                    {item.kind === 't3' && <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">T3</span>}
+                    <span className="block truncate text-sm">{item.title}</span>
+                  </span>
+                  <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="truncate">{item.subtitle}</span>
+                    {item.timestamp > 0 && <span className="shrink-0">· {formatTimeAgo(new Date(item.timestamp).toISOString(), new Date(), t)}</span>}
+                  </span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0" />
               </button>)}
-              {!summary.sessions.length && <p className="py-3 text-sm text-muted-foreground">{t('workbench.noSessions')}</p>}
+              {!recentSessions.length && <p className="py-3 text-sm text-muted-foreground">{t('workbench.noSessions')}</p>}
             </div>
           </section>
         </div>
         <section className="border-t border-border py-5">
-          <div className="flex items-center justify-between gap-3"><h2 className="text-base font-medium">{t('workbench.outputs')}</h2><span className="text-xs tabular-nums text-muted-foreground">{data?.files.length ?? '—'}</span></div>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-medium">{t('workbench.outputs')}</h2>
+              {!loading && data?.filesSource === 'workspace' && (data?.files.length ?? 0) > 0 && (
+                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  {t('workbench.workspaceOutputs')}
+                </span>
+              )}
+            </div>
+            <span className="text-xs tabular-nums text-muted-foreground">{data?.files.length ?? '—'}</span>
+          </div>
           {sectionError('files')}
           <div className="mt-2 divide-y divide-border">
             {data?.files.slice(0, 6).map(output => <button key={output.path} onClick={event => { fileTrigger.current = event.currentTarget; setFile(output); }} className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -100,7 +156,7 @@ export default function ProjectOverview({ project, processingSessions, onContinu
           </div>
           {(data?.files.length ?? 0) > 6 && <Button variant="ghost" className="mt-2" onClick={() => setShowDetails(true)}>{t('workbench.researchDetails')}</Button>}
         </section>
-        {showDetails && <section id="research-details" className="min-h-96 border-t border-border"><Suspense fallback={<p role="status">{t('mainContent.loading')}</p>}><ResearchLab selectedProject={project} onNavigateToChat={() => onContinue(latest)} onFileOpen={undefined} onStartTask={(prompt: string, task: { title?: string; stage?: string }) => onPrepareTask(prompt || t('workbench.taskDraft', { title: task?.title || '' }), task?.stage)} /></Suspense></section>}
+        {showDetails && <section id="research-details" className="min-h-96 border-t border-border"><Suspense fallback={<p role="status">{t('mainContent.loading')}</p>}><ResearchLab selectedProject={project} onNavigateToChat={() => openSessionItem(latestItem)} onFileOpen={undefined} onStartTask={(prompt: string, task: { title?: string; stage?: string }) => onPrepareTask(prompt || t('workbench.taskDraft', { title: task?.title || '' }), task?.stage)} /></Suspense></section>}
         {file && <WorkbenchDialog title={file.name} size="wide" onClose={closeFile}><Suspense fallback={<p role="status">{t('mainContent.loading')}</p>}><FilePreview embedded projectName={project.name} file={{ name: file.name, relativePath: file.relativePath, absolutePath: file.path }} onOpenInEditor={() => { setEditingFile(file); setFile(null); }} /></Suspense></WorkbenchDialog>}
         {editingFile && <Suspense fallback={<p role="status">{t('mainContent.loading')}</p>}><CodeEditor file={{ name: editingFile.name, path: editingFile.path, projectName: project.name }} projectPath={project.fullPath} selectedProject={project} onClose={closeFile} /></Suspense>}
       </main>
