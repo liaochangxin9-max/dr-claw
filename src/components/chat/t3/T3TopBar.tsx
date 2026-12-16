@@ -22,6 +22,9 @@ interface T3TopBarProps {
   models: T3ModelOption[];
   activeChatId: string | null;
   activeChat: T3ChatDetail | null;
+  showHiddenThreads?: boolean;
+  hiddenThreadCount?: number;
+  onToggleShowHidden?: () => void;
   isSubmitting: boolean;
   isRefreshing: boolean;
   strings: T3Strings;
@@ -61,6 +64,9 @@ export default function T3TopBar({
   models,
   activeChatId,
   activeChat,
+  showHiddenThreads = false,
+  hiddenThreadCount = 0,
+  onToggleShowHidden,
   isSubmitting,
   isRefreshing,
   strings,
@@ -189,8 +195,25 @@ export default function T3TopBar({
                       }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs font-medium">
-                          {chat.title?.trim() || strings.untitledChat}
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-medium">
+                            {chat.title?.trim() || strings.untitledChat}
+                          </span>
+                          {chat.source === 't3' && (
+                            <span className="shrink-0 rounded border border-border/80 bg-muted/60 px-1 py-0 text-[10px] text-muted-foreground">
+                              T3
+                            </span>
+                          )}
+                          {chat.isSubagent && (
+                            <span className="shrink-0 rounded border border-border/80 bg-muted/60 px-1 py-0 text-[10px] text-muted-foreground">
+                              {strings.isZh ? '子代理' : 'Sub'}
+                            </span>
+                          )}
+                          {chat.archived && (
+                            <span className="shrink-0 rounded border border-border/80 bg-muted/60 px-1 py-0 text-[10px] text-muted-foreground">
+                              {strings.isZh ? '已归档' : 'Archived'}
+                            </span>
+                          )}
                         </div>
                         {(modelLabel || relTime) && (
                           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -204,6 +227,25 @@ export default function T3TopBar({
                     </button>
                   );
                 })
+              )}
+
+              {onToggleShowHidden && (hiddenThreadCount > 0 || showHiddenThreads) && (
+                <>
+                  <div className="my-1 border-t border-border/70" />
+                  <button
+                    type="button"
+                    onClick={() => onToggleShowHidden()}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <span>
+                      {showHiddenThreads
+                        ? (strings.isZh ? '仅显示顶层用户对话' : 'Show top-level user chats only')
+                        : (strings.isZh
+                          ? `显示已归档与子代理线程 (${hiddenThreadCount})`
+                          : `Show archived & subagent threads (${hiddenThreadCount})`)}
+                    </span>
+                  </button>
+                </>
               )}
             </div>
           )}

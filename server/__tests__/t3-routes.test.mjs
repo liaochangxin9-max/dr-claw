@@ -11,6 +11,7 @@ let testDb;
 const searchableProjectsMock = vi.fn();
 const t3CliMock = {
   probe: vi.fn(),
+  list: vi.fn(),
   start: vi.fn(),
   send: vi.fn(),
   configure: vi.fn(),
@@ -69,6 +70,7 @@ describe('T3 Express router', () => {
     searchableProjectsMock.mockReset();
     searchableProjectsMock.mockResolvedValue([{ name: 'demo', path: tmpDir }]);
     Object.values(t3CliMock).forEach((fn) => fn.mockReset());
+    t3CliMock.list.mockResolvedValue([]);
 
     const started = await startServer(currentUser);
     server = started.server;

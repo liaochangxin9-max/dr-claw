@@ -13,13 +13,14 @@ export const t3Models = [
   ({ provider, model, label, optionKey, efforts, defaultEffort: 'high' }));
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const safeChatId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const finished = new Set(['completed', 'idle', 'failed', 'interrupted', 'cancelled', 'rolled_back']);
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
 }
 
 function validate({ id, requestId, model, effort, text, previousRunId }) {
-  if (typeof id !== 'string' || !uuid.test(id) || typeof requestId !== 'string' || !uuid.test(requestId) ||
+  if (typeof id !== 'string' || !safeChatId.test(id) || typeof requestId !== 'string' || !uuid.test(requestId) ||
       (previousRunId !== null && typeof previousRunId !== 'string')) fail(400, 'Invalid conversation or request ID');
   if (typeof text !== 'string' || !text.trim() || text.includes('\0') || Buffer.byteLength(text) > 131072) {
     fail(400, '请发送非空文本，正文和附件合计不能超过 128 KiB。');
@@ -53,34 +54,154 @@ export function createT3Chats(db, cli) {
   `);
   const owner = scope => [scope.userId, scope.projectName, scope.projectPath];
   const where = 'user_id=? AND project_name=? AND project_path=?';
+  function resolveDefaultEffort(modelName, providerId) {
+    const found = t3Models.find((entry) => entry.model === modelName && (!providerId || entry.provider === providerId))
+      || t3Models.find((entry) => entry.model === modelName);
+    return found?.defaultEffort || 'high';
+  }
+
   function list(scope) {
     return db.prepare(`SELECT id,title,model,effort,updated_at AS updatedAt
       FROM t3_chats WHERE ${where} ORDER BY updated_at DESC`).all(...owner(scope));
   }
+
+  async function listWithExternal(scope, { includeSubagents = false, includeArchived = false } = {}) {
+    const localRows = db.prepare(`SELECT id,thread_id,title,model,effort,updated_at AS updatedAt
+      FROM t3_chats WHERE ${where} ORDER BY updated_at DESC`).all(...owner(scope));
+
+    let externalThreads = [];
+    if (typeof cli.list === 'function') {
+      try {
+        const listed = await cli.list(scope.projectPath);
+        externalThreads = Array.isArray(listed) ? listed : [];
+      } catch {
+        // Project may not be registered in T3 yet or T3 may be offline; degrade cleanly to local rows.
+        externalThreads = [];
+      }
+    }
+
+    const externalByThreadId = new Map(externalThreads.map((t) => [t.threadId, t]));
+    const merged = [];
+    const seenThreadIds = new Set();
+
+    for (const row of localRows) {
+      seenThreadIds.add(row.thread_id);
+      const ext = externalByThreadId.get(row.thread_id);
+      const archived = Boolean(ext?.archived);
+      const isSubagent = Boolean(ext?.parentThreadId);
+      merged.push({
+        id: row.id,
+        title: ext?.title || row.title,
+        model: ext?.model || row.model,
+        effort: row.effort || resolveDefaultEffort(ext?.model || row.model, ext?.providerInstanceId),
+        updatedAt: ext?.updatedAt && Date.parse(ext.updatedAt) > Date.parse(row.updatedAt || '')
+          ? ext.updatedAt
+          : row.updatedAt,
+        source: 'dr-claw',
+        status: ext?.status,
+        archived,
+        isSubagent,
+      });
+    }
+
+    for (const ext of externalThreads) {
+      if (seenThreadIds.has(ext.threadId)) continue;
+      seenThreadIds.add(ext.threadId);
+      const model = ext.model || t3Models[0].model;
+      merged.push({
+        id: ext.threadId,
+        title: ext.title || 'T3 对话',
+        model,
+        effort: resolveDefaultEffort(model, ext.providerInstanceId),
+        updatedAt: ext.updatedAt || new Date(0).toISOString(),
+        source: 't3',
+        status: ext.status,
+        archived: Boolean(ext.archived),
+        isSubagent: Boolean(ext.parentThreadId),
+      });
+    }
+
+    let hiddenSubagentCount = 0;
+    let hiddenArchivedCount = 0;
+    const filtered = merged.filter((item) => {
+      if (item.isSubagent && !includeSubagents) {
+        hiddenSubagentCount += 1;
+        return false;
+      }
+      if (item.archived && !includeArchived) {
+        hiddenArchivedCount += 1;
+        return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      const ta = Date.parse(a.updatedAt || '') || 0;
+      const tb = Date.parse(b.updatedAt || '') || 0;
+      return tb - ta;
+    });
+
+    return { chats: filtered, hiddenSubagentCount, hiddenArchivedCount };
+  }
+
   function lookup(scope, id) {
     const row = db.prepare(`SELECT * FROM t3_chats WHERE id=? AND ${where}`).get(id, ...owner(scope));
     if (!row && db.prepare('SELECT 1 FROM t3_chats WHERE id=?').get(id)) fail(404, 'Conversation not found');
     return row;
   }
+
+  // Bind an existing T3 Code thread into t3_chats ONLY after verifying via cli.list(scope.projectPath)
+  // that the thread actually belongs to this project workspace.
+  async function attachExternalIfOwned(scope, id) {
+    if (typeof id !== 'string' || !safeChatId.test(id) || typeof cli.list !== 'function') return null;
+    const existingByThread = db.prepare(`SELECT * FROM t3_chats WHERE thread_id=? AND ${where}`).get(id, ...owner(scope));
+    if (existingByThread) return existingByThread;
+    if (db.prepare('SELECT 1 FROM t3_chats WHERE thread_id=? OR id=?').get(id, id)) return null;
+
+    let externalThreads = [];
+    try {
+      externalThreads = await cli.list(scope.projectPath);
+    } catch {
+      return null;
+    }
+    const matched = externalThreads.find((item) => item.threadId === id);
+    if (!matched) return null;
+
+    const model = matched.model || t3Models[0].model;
+    const effort = resolveDefaultEffort(model, matched.providerInstanceId);
+    const now = matched.updatedAt || new Date().toISOString();
+    const title = (matched.title || 'T3 对话').slice(0, 120);
+
+    db.prepare(`INSERT OR IGNORE INTO t3_chats
+      (id,user_id,project_name,project_path,thread_id,title,model,effort,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?)`).run(
+      matched.threadId, ...owner(scope), matched.threadId, title, model, effort, now,
+    );
+    return lookup(scope, matched.threadId);
+  }
+
   async function read(row) {
     const snapshot = await cli.show(row.thread_id);
     if (snapshot.thread?.threadId !== row.thread_id) fail(502, 'Unexpected T3 thread');
     return snapshot;
   }
   async function get(scope, id) {
-    const row = lookup(scope, id);
+    let row = lookup(scope, id);
+    if (!row) {
+      row = await attachExternalIfOwned(scope, id);
+    }
     if (!row) fail(404, 'Conversation not found');
     const { thread, messages, error } = await read(row);
-    const pending = db.prepare('SELECT request_id,previous_run_id FROM t3_dispatches WHERE chat_id=? AND run_id IS NULL').get(id);
+    const pending = db.prepare('SELECT request_id,previous_run_id FROM t3_dispatches WHERE chat_id=? AND run_id IS NULL').get(row.id);
     if (pending && thread.latestRunId && thread.latestRunId !== pending.previous_run_id) {
       db.prepare('UPDATE t3_dispatches SET run_id=? WHERE request_id=?').run(thread.latestRunId, pending.request_id);
     }
-    const receipts = db.prepare('SELECT run_id,model FROM t3_dispatches WHERE chat_id=? AND run_id IS NOT NULL').all(id);
+    const receipts = db.prepare('SELECT run_id,model FROM t3_dispatches WHERE chat_id=? AND run_id IS NOT NULL').all(row.id);
     const requested = new Map(receipts.map(item => [item.run_id, item.model]));
     const current = t3Models.find(entry => entry.model === thread.model && entry.provider === thread.providerInstanceId);
     const link = /^https:\/\/app\.t3\.codes\//.test(thread.link) ? thread.link : null;
     return {
-      id, title: row.title, link, status: statusOf(thread), latestRunId: thread.latestRunId ?? null,
+      id: row.id, title: thread.title || row.title, link, status: statusOf(thread), latestRunId: thread.latestRunId ?? null,
       pendingRequestCount: thread.pendingRequestCount ?? 0, runtimeMode: thread.runtimeMode,
       model: current?.model ?? row.model, effort: current && current.model !== row.model ? current.defaultEffort : row.effort,
       messages: messages.map(({ text, role, runId }) => ({ role, text, runId, model: requested.get(runId) })),
@@ -91,7 +212,10 @@ export function createT3Chats(db, cli) {
   async function send(scope, body) {
     const selection = validate(body);
     const { id, requestId, text, model, effort, previousRunId } = body;
-    const row = lookup(scope, id);
+    let row = lookup(scope, id);
+    if (!row && previousRunId !== null) {
+      row = await attachExternalIfOwned(scope, id);
+    }
     const prior = db.prepare('SELECT * FROM t3_dispatches WHERE request_id=?').get(requestId);
     if (prior) {
       if (row && prior.chat_id === id && prior.run_id) return { id };
@@ -158,5 +282,5 @@ export function createT3Chats(db, cli) {
       active.delete(id);
     }
   }
-  return { list, send, get };
+  return { list, listWithExternal, send, get };
 }

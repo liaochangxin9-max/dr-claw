@@ -46,16 +46,22 @@ export function createT3Router(options = {}) {
     }
   });
 
-  // Project T3 overview (chats + models + remote access mode)
-  router.get('/:projectName', async (_req, res, next) => {
+  // Project T3 overview (merges Dr. Claw chats + existing T3 Code threads)
+  router.get('/:projectName', async (req, res, next) => {
     try {
-      const items = chats.list(res.locals.scope);
       const available = await t3Cli.probe().then(() => true, () => false);
+      const includeSubagents = req.query.includeSubagents === '1';
+      const includeArchived = req.query.includeArchived === '1';
+      const listing = available
+        ? await chats.listWithExternal(res.locals.scope, { includeSubagents, includeArchived })
+        : { chats: chats.list(res.locals.scope), hiddenSubagentCount: 0, hiddenArchivedCount: 0 };
       res.json({
         available,
         remoteAccessMode: getRemoteAccessMode(),
         models: t3Models,
-        chats: items,
+        chats: listing.chats,
+        hiddenSubagentCount: listing.hiddenSubagentCount,
+        hiddenArchivedCount: listing.hiddenArchivedCount,
         error: available ? undefined : '未找到 T3 Code 命令。请先启动本机 T3 Code，并确认 t3 在 PATH 中。',
       });
     } catch (error) {
