@@ -875,9 +875,11 @@ export default function T3Chat({
         isLoadingChat={isLoadingChat}
         isSubmitting={isSubmitting}
         strings={strings}
+        onSelectStarterPrompt={(prompt) => setDraft(prompt)}
       />
 
       <T3Composer
+        projectName={projectName}
         draft={draft}
         onDraftChange={setDraft}
         attachments={attachments}

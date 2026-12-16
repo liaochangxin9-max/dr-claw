@@ -1,15 +1,18 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
+  AtSign,
   Check,
   ChevronDown,
   FileText,
   Gauge,
   Loader2,
   Paperclip,
+  Search,
   X,
 } from 'lucide-react';
 import SessionProviderLogo from '../../SessionProviderLogo';
+import { api } from '../../../utils/api';
 import {
   MAX_ATTACHMENT_BYTES,
   TEXT_FILE_ACCEPT,
@@ -25,6 +28,7 @@ import {
 } from './types';
 
 interface T3ComposerProps {
+  projectName?: string;
   draft: string;
   onDraftChange: (value: string) => void;
   attachments: T3TextAttachment[];
@@ -46,7 +50,37 @@ interface T3ComposerProps {
   onSubmit: () => void;
 }
 
+type ProjectFileTreeNode = {
+  name: string;
+  path?: string;
+  type: string;
+  children?: ProjectFileTreeNode[];
+};
+
+const PICKER_EXCLUDED_RE = /(^|\/)(\.[^/]+|node_modules|__pycache__|venv|dist|build)\//i;
+
+export function collectProjectFilePaths(nodes: ProjectFileTreeNode[], prefix = ''): string[] {
+  const out: string[] = [];
+  for (const node of nodes) {
+    const rel = prefix ? `${prefix}/${node.name}` : node.name;
+    if (node.type === 'directory') {
+      if (node.name.startsWith('.') || /^(node_modules|__pycache__|venv|dist|build)$/i.test(node.name)) {
+        continue;
+      }
+      if (Array.isArray(node.children)) {
+        out.push(...collectProjectFilePaths(node.children, rel));
+      }
+    } else if (node.type === 'file') {
+      if (PICKER_EXCLUDED_RE.test(rel)) continue;
+      if (node.name.startsWith('.') || node.name.startsWith('~$') || /^~WRL/i.test(node.name)) continue;
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
 export default function T3Composer({
+  projectName,
   draft,
   onDraftChange,
   attachments,
@@ -71,11 +105,62 @@ export default function T3Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const effortMenuRef = useRef<HTMLDivElement>(null);
+  const filePickerRef = useRef<HTMLDivElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const [effortOpen, setEffortOpen] = useState(false);
+  const [filePickerOpen, setFilePickerOpen] = useState(false);
+  const [projectFiles, setProjectFiles] = useState<string[] | null>(null);
+  const [loadingProjectFiles, setLoadingProjectFiles] = useState(false);
+  const [fileFilter, setFileFilter] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const modelListboxId = useId();
   const effortListboxId = useId();
+
+  useEffect(() => {
+    setProjectFiles(null);
+    setFilePickerOpen(false);
+    setFileFilter('');
+  }, [projectName]);
+
+  const filteredProjectFiles = useMemo(() => {
+    const list = projectFiles ?? [];
+    const q = fileFilter.trim().toLowerCase();
+    const matches = q ? list.filter((p) => p.toLowerCase().includes(q)) : list;
+    return matches.slice(0, 40);
+  }, [projectFiles, fileFilter]);
+
+  const handleToggleFilePicker = () => {
+    if (!projectName || isSubmitting) return;
+    setModelOpen(false);
+    setEffortOpen(false);
+    const nextOpen = !filePickerOpen;
+    setFilePickerOpen(nextOpen);
+    if (nextOpen && projectFiles === null && !loadingProjectFiles) {
+      setLoadingProjectFiles(true);
+      api
+        .getFiles(projectName, { maxDepth: 6 })
+        .then(async (res) => {
+          if (!res.ok) throw new Error('files');
+          const data = (await res.json()) as ProjectFileTreeNode[];
+          setProjectFiles(collectProjectFilePaths(Array.isArray(data) ? data : []));
+        })
+        .catch(() => {
+          setProjectFiles([]);
+        })
+        .finally(() => {
+          setLoadingProjectFiles(false);
+        });
+    }
+  };
+
+  const handleInsertFileRef = (relativePath: string) => {
+    const token = `@${relativePath}`;
+    const sep = draft.length > 0 && !/\s$/.test(draft) ? ' ' : '';
+    onDraftChange(`${draft}${sep}${token} `);
+    setFilePickerOpen(false);
+    setFileFilter('');
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
 
   const currentModelDef = models.find((m) => m.model === selectedModel) || null;
   const efforts = currentModelDef?.efforts ?? [];
@@ -100,7 +185,7 @@ export default function T3Composer({
 
   // Close dropdown menus on outside click or Escape
   useEffect(() => {
-    if (!modelOpen && !effortOpen) return;
+    if (!modelOpen && !effortOpen && !filePickerOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
       if (modelOpen && !modelMenuRef.current?.contains(event.target as Node)) {
         setModelOpen(false);
@@ -108,11 +193,15 @@ export default function T3Composer({
       if (effortOpen && !effortMenuRef.current?.contains(event.target as Node)) {
         setEffortOpen(false);
       }
+      if (filePickerOpen && !filePickerRef.current?.contains(event.target as Node)) {
+        setFilePickerOpen(false);
+      }
     };
     const handleKeyDown = (event: KeyboardEvent | globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
         setModelOpen(false);
         setEffortOpen(false);
+        setFilePickerOpen(false);
       }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -121,7 +210,7 @@ export default function T3Composer({
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [modelOpen, effortOpen]);
+  }, [modelOpen, effortOpen, filePickerOpen]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) {
@@ -272,6 +361,63 @@ export default function T3Composer({
             >
               <Paperclip className="h-4 w-4" />
             </button>
+
+            {/* Reference project file (@path) */}
+            {projectName && (
+              <div ref={filePickerRef} className="relative">
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleToggleFilePicker}
+                  title={strings.projectFilesButton}
+                  aria-label={strings.projectFilesButton}
+                  aria-expanded={filePickerOpen}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-45"
+                >
+                  <AtSign className="h-4 w-4" />
+                </button>
+                {filePickerOpen && (
+                  <div className="absolute bottom-full left-0 z-40 mb-1.5 w-[min(360px,calc(100vw-2rem))] rounded-xl border border-border bg-popover p-2 text-popover-foreground shadow-lg">
+                    <div className="relative mb-1.5">
+                      <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+                      <input
+                        type="text"
+                        value={fileFilter}
+                        onChange={(e) => setFileFilter(e.target.value)}
+                        placeholder={strings.projectFilesSearch}
+                        autoFocus
+                        className="w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                      />
+                    </div>
+                    <div className="max-h-56 overflow-y-auto">
+                      {loadingProjectFiles ? (
+                        <div className="flex items-center justify-center gap-1.5 py-4 text-xs text-muted-foreground">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>{strings.projectFilesLoading}</span>
+                        </div>
+                      ) : filteredProjectFiles.length === 0 ? (
+                        <div className="py-4 text-center text-xs text-muted-foreground">
+                          {strings.projectFilesEmpty}
+                        </div>
+                      ) : (
+                        filteredProjectFiles.map((relPath) => (
+                          <button
+                            key={relPath}
+                            type="button"
+                            onClick={() => handleInsertFileRef(relPath)}
+                            title={relPath}
+                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-muted"
+                          >
+                            <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <span className="min-w-0 flex-1 truncate">{relPath}</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Model selector */}
             <div ref={modelMenuRef} className="relative min-w-0">
