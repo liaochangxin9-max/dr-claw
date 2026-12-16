@@ -8,6 +8,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { T3Strings } from './i18n';
+import T3QuotaPopover from './T3QuotaPopover';
+import type { ProviderUsageEntry } from './useModelQuotas';
 import {
   isSafeT3Link,
   isSettledStatus,
@@ -25,6 +27,12 @@ interface T3TopBarProps {
   showHiddenThreads?: boolean;
   hiddenThreadCount?: number;
   onToggleShowHidden?: () => void;
+  selectedProvider?: string | null;
+  selectedModel?: string | null;
+  quotaProviders?: ProviderUsageEntry[] | null;
+  quotaLoading?: boolean;
+  quotaError?: string | null;
+  onRefreshQuota?: () => void;
   isSubmitting: boolean;
   isRefreshing: boolean;
   strings: T3Strings;
@@ -67,6 +75,12 @@ export default function T3TopBar({
   showHiddenThreads = false,
   hiddenThreadCount = 0,
   onToggleShowHidden,
+  selectedProvider,
+  selectedModel,
+  quotaProviders = null,
+  quotaLoading = false,
+  quotaError = null,
+  onRefreshQuota,
   isSubmitting,
   isRefreshing,
   strings,
@@ -252,8 +266,20 @@ export default function T3TopBar({
         </div>
       </div>
 
-      {/* Right: New / Refresh / Open in T3 / Back to Native */}
+      {/* Right: Quota / New / Refresh / Open in T3 / Back to Native */}
       <div className="shrink-0 flex items-center gap-1">
+        {onRefreshQuota && (
+          <T3QuotaPopover
+            providers={quotaProviders}
+            loading={quotaLoading}
+            error={quotaError}
+            activeProvider={selectedProvider}
+            activeModel={selectedModel}
+            isZh={strings.isZh}
+            onRefresh={onRefreshQuota}
+          />
+        )}
+
         <button
           type="button"
           disabled={isSubmitting}

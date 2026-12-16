@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { T3Markdown, copyTextToClipboard } from '../chat/t3/T3Markdown';
+import T3QuotaPopover from '../chat/t3/T3QuotaPopover';
+import { useModelQuotas } from '../chat/t3/useModelQuotas';
 import { useT3Strings } from '../chat/t3/i18n';
 import { isSafeT3Link, type T3ModelOption } from '../chat/t3/types';
 import {
@@ -288,6 +290,7 @@ export default function T3TaskOrchestrator({
   const { i18n } = useTranslation();
   const isZh = (i18n?.language || '').toLowerCase().startsWith('zh');
   const t3Strings = useT3Strings();
+  const quotas = useModelQuotas();
 
   // Overview state
   const [loadingOverview, setLoadingOverview] = useState(true);
@@ -963,6 +966,15 @@ export default function T3TaskOrchestrator({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <T3QuotaPopover
+            providers={quotas.providers}
+            loading={quotas.loading}
+            error={quotas.error}
+            isZh={isZh}
+            onRefresh={() => {
+              void quotas.refresh(true);
+            }}
+          />
           {/* Quick task picker */}
           <select
             value={launcherOpen ? launcherTaskId : ''}

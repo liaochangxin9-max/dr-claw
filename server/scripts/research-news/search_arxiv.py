@@ -45,6 +45,10 @@ SEMANTIC_SCHOLAR_API_URL = "https://api.semanticscholar.org/graph/v1/paper/searc
 SEMANTIC_SCHOLAR_FIELDS = "title,abstract,publicationDate,citationCount,influentialCitationCount,url,authors,externalIds"
 
 ARXIV_CATEGORY_KEYWORDS = {
+    "math.OC": "optimization and control operations research",
+    "cs.SY": "systems and control transportation network",
+    "physics.soc-ph": "physics and society urban mobility traffic flow",
+    "stat.AP": "applications statistics travel demand",
     "cs.AI": "artificial intelligence",
     "cs.LG": "machine learning",
     "cs.CL": "computational linguistics natural language processing",
