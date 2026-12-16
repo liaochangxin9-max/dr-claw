@@ -3,9 +3,14 @@
 const standard = ['low', 'medium', 'high', 'xhigh'];
 export const t3Models = [
   ['codex', 'gpt-6.3-astra', 'Codex · GPT-6.3 Astra', 'reasoningEffort'],
+  ['codex', 'gpt-6.2-astra', 'Codex · GPT-6.2 Astra', 'reasoningEffort'],
   ['codex', 'gpt-6.2-sol', 'Codex · GPT-6.2 Sol', 'reasoningEffort'],
-  ['claudeAgent', 'claude-sonnet-5-5', 'Claude Sonnet 5.5', 'effort'],
+  ['codex', 'gpt-6.1-sol', 'Codex · GPT-6.1 Sol', 'reasoningEffort'],
+  ['codex', 'gpt-6.1-terra', 'Codex · GPT-6.1 Terra', 'reasoningEffort'],
   ['claudeAgent', 'claude-opus-5-5', 'Claude Opus 5.5', 'effort'],
+  ['claudeAgent', 'claude-sonnet-5-5', 'Claude Sonnet 5.5', 'effort'],
+  ['claudeAgent', 'claude-fable-5-2', 'Claude Fable 5.2', 'effort'],
+  ['claudeAgent', 'claude-haiku-5-5', 'Claude Haiku 5.5', 'effort'],
   ['antigravity', 'gemini-4-neon', 'Gemini 4 Neon', 'thought_level'],
   ['antigravity', 'gemini-4-carbon', 'Gemini 4 Carbon', 'thought_level', standard.slice(0, 3)],
   ['antigravity', 'gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'thought_level'],
@@ -14,20 +19,28 @@ export const t3Models = [
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const safeChatId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const safeModelSlug = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
 const finished = new Set(['completed', 'idle', 'failed', 'interrupted', 'cancelled', 'rolled_back']);
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
 }
 
-function validate({ id, requestId, model, effort, text, previousRunId }) {
+function validate({ id, requestId, model, effort, text, previousRunId }, existingRow = null) {
   if (typeof id !== 'string' || !safeChatId.test(id) || typeof requestId !== 'string' || !uuid.test(requestId) ||
       (previousRunId !== null && typeof previousRunId !== 'string')) fail(400, 'Invalid conversation or request ID');
   if (typeof text !== 'string' || !text.trim() || text.includes('\0') || Buffer.byteLength(text) > 131072) {
     fail(400, '请发送非空文本，正文和附件合计不能超过 128 KiB。');
   }
   const entry = t3Models.find(item => item.model === model);
-  if (!entry?.efforts.includes(effort)) fail(400, 'Unsupported T3 model or effort');
-  return { provider: entry.provider, optionKey: entry.optionKey, model, effort };
+  if (entry) {
+    if (!entry.efforts.includes(effort)) fail(400, 'Unsupported T3 model or effort');
+    return { provider: entry.provider, optionKey: entry.optionKey, model, effort, keepExistingModel: false };
+  }
+  // Allow continuing an existing T3 Code thread on its current unlisted/future model without forcing configure.
+  if (existingRow && typeof model === 'string' && safeModelSlug.test(model) && model === existingRow.model) {
+    return { provider: null, optionKey: null, model, effort: existingRow.effort || '', keepExistingModel: true };
+  }
+  fail(400, 'Unsupported T3 model or effort');
 }
 
 function statusOf(thread) {
@@ -199,23 +212,27 @@ export function createT3Chats(db, cli) {
     const receipts = db.prepare('SELECT run_id,model FROM t3_dispatches WHERE chat_id=? AND run_id IS NOT NULL').all(row.id);
     const requested = new Map(receipts.map(item => [item.run_id, item.model]));
     const current = t3Models.find(entry => entry.model === thread.model && entry.provider === thread.providerInstanceId);
+    const liveModel = current?.model || (typeof thread.model === 'string' && safeModelSlug.test(thread.model) ? thread.model : row.model);
+    if (liveModel && liveModel !== row.model) {
+      db.prepare('UPDATE t3_chats SET model=? WHERE id=?').run(liveModel, row.id);
+    }
     const link = /^https:\/\/app\.t3\.codes\//.test(thread.link) ? thread.link : null;
     return {
       id: row.id, title: thread.title || row.title, link, status: statusOf(thread), latestRunId: thread.latestRunId ?? null,
       pendingRequestCount: thread.pendingRequestCount ?? 0, runtimeMode: thread.runtimeMode,
-      model: current?.model ?? row.model, effort: current && current.model !== row.model ? current.defaultEffort : row.effort,
+      model: liveModel, effort: current && current.model !== row.model ? current.defaultEffort : row.effort,
       messages: messages.map(({ text, role, runId }) => ({ role, text, runId, model: requested.get(runId) })),
       error: typeof error === 'string' ? error : error?.message,
     };
   }
   const active = new Set();
   async function send(scope, body) {
-    const selection = validate(body);
     const { id, requestId, text, model, effort, previousRunId } = body;
-    let row = lookup(scope, id);
-    if (!row && previousRunId !== null) {
+    let row = typeof id === 'string' && safeChatId.test(id) ? lookup(scope, id) : null;
+    if (!row && previousRunId !== null && typeof id === 'string' && safeChatId.test(id)) {
       row = await attachExternalIfOwned(scope, id);
     }
+    const selection = validate(body, row);
     const prior = db.prepare('SELECT * FROM t3_dispatches WHERE request_id=?').get(requestId);
     if (prior) {
       if (row && prior.chat_id === id && prior.run_id) return { id };
@@ -243,7 +260,8 @@ export function createT3Chats(db, cli) {
           if (!finished.has(statusOf(thread)) || thread.latestRunId !== previousRunId) {
             fail(409, '对话已更新，请先刷新。');
           }
-          if (thread.model !== model || thread.providerInstanceId !== selection.provider || row.effort !== effort || row.model !== model) {
+          if (!selection.keepExistingModel &&
+              (thread.model !== model || thread.providerInstanceId !== selection.provider || row.effort !== effort || row.model !== model)) {
             const configured = await cli.configure(row.thread_id, selection);
             if (configured.instanceId !== selection.provider || configured.model !== model) fail(502, 'T3 未应用所选模型。');
           }

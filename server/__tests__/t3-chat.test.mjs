@@ -232,3 +232,36 @@ it('merges existing T3 Code threads, filters subagent/archived by default, and c
   expect(cli.configure).toHaveBeenCalledWith(extThreadId, expect.objectContaining({ provider: 'claudeAgent' }));
   expect(cli.send).toHaveBeenCalledWith(extThreadId, '在浏览器接着聊');
 });
+
+it('continues an existing T3 thread on an unlisted/future model without forcing configure or 400', async () => {
+  const futureThreadId = randomUUID();
+  cli.list = vi.fn(async () => [{
+    threadId: futureThreadId,
+    title: '未来新型号对话',
+    model: 'gpt-7-preview',
+    providerInstanceId: 'codex',
+    status: 'completed',
+    archived: false,
+    parentThreadId: null,
+    updatedAt: '2026-12-17T03:00:00Z',
+  }]);
+  thread.threadId = futureThreadId;
+  thread.latestRunId = 'run-future-1';
+  thread.providerInstanceId = 'codex';
+  thread.model = 'gpt-7-preview';
+
+  const opened = await chats.get(scope, futureThreadId);
+  expect(opened.model).toBe('gpt-7-preview');
+
+  const sent = await chats.send(scope, {
+    id: futureThreadId,
+    requestId: randomUUID(),
+    text: '不切模型直接续聊',
+    model: 'gpt-7-preview',
+    effort: opened.effort,
+    previousRunId: 'run-future-1',
+  });
+  expect(sent).toMatchObject({ id: futureThreadId });
+  expect(cli.configure).not.toHaveBeenCalled();
+  expect(cli.send).toHaveBeenCalledWith(futureThreadId, '不切模型直接续聊');
+});
