@@ -171,7 +171,8 @@ export default function NewsItemCard({ item, index, sourceKey }: { item: NewsIte
   const primaryUrl = item.link || (sourceKey === 'arxiv' ? `https://arxiv.org/abs/${arxivId}` : '#');
   const pdfUrl = item.pdf_link || (sourceKey === 'arxiv' ? `https://arxiv.org/pdf/${arxivId}` : null);
 
-  const sourceBadgeLabel = sourceKey === 'arxiv' ? 'arXiv'
+  const sourceBadgeLabel = sourceKey === 'transport_journals' ? 'DOI'
+    : sourceKey === 'arxiv' ? 'arXiv'
     : sourceKey === 'huggingface' ? 'HF'
     : sourceKey === 'github' ? 'GitHub'
     : sourceKey === 'wechat' ? '公众号'
@@ -546,7 +547,7 @@ export default function NewsItemCard({ item, index, sourceKey }: { item: NewsIte
               className="inline-flex items-center gap-1 rounded-lg border border-border/50 bg-background/80 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:border-border transition-colors">
               {sourceBadgeLabel} <ExternalLink className="h-2.5 w-2.5" />
             </a>
-            {pdfUrl && (
+            {pdfUrl && pdfUrl !== primaryUrl && (
               <a href={pdfUrl} target="_blank" rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-lg border border-border/50 bg-background/80 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:border-border transition-colors">
                 {t('card.pdf')} <ExternalLink className="h-2.5 w-2.5" />

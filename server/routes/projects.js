@@ -211,9 +211,14 @@ router.get('/workspace-root', async (req, res) => {
  * Set workspace root path
  * PUT /api/projects/workspace-root
  */
+function sanitizePathInput(rawPath) {
+  if (typeof rawPath !== 'string') return '';
+  return rawPath.trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 router.put('/workspace-root', async (req, res) => {
   try {
-    const { path: newPath } = req.body;
+    const newPath = sanitizePathInput(req.body?.path);
 
     // If null/empty, reset to default
     if (!newPath) {
@@ -264,7 +269,8 @@ router.put('/workspace-root', async (req, res) => {
  */
 router.post('/create-workspace', async (req, res) => {
   try {
-    const { workspaceType, path: workspacePath, githubUrl, githubTokenId, newGithubToken, displayName } = req.body;
+    const { workspaceType, githubUrl, githubTokenId, newGithubToken, displayName } = req.body;
+    const workspacePath = sanitizePathInput(req.body?.path);
 
     // Validate required fields
     if (!workspaceType || !workspacePath) {
