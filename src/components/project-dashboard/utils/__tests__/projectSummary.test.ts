@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { projectSessions, projectSummary, sortProjects } from '../projectSummary';
-import { flattenFiles } from '../overviewData';
+import {
+  extractGoalFromMarkdown,
+  findGoalFallbackPath,
+  flattenFiles,
+  mergeOverviewSessions,
+  selectOutputFiles,
+} from '../overviewData';
 import type { Project } from '../../../../types/app';
 const project = (extra: Partial<Project> = {}): Project => ({ name: 'research', displayName: 'Research', fullPath: '/work/research', ...extra });
 
@@ -42,5 +48,86 @@ describe('research file evidence', () => {
   it('handles missing children and Windows paths without inventing files', () => {
     expect(flattenFiles([{ name: 'empty', path: 'C:\\work\\empty', type: 'directory' }], 'C:\\work')).toEqual([]);
     expect(flattenFiles([{ name: 'result.csv', path: 'C:\\work\\Experiment\\result.csv', type: 'file' }], 'C:\\work')[0].relativePath).toBe('Experiment/result.csv');
+  });
+
+  it('prefers standard stage directories over general workspace files', () => {
+    const result = selectOutputFiles([
+      { name: 'draft.docx', path: '/w/draft.docx', relativePath: 'draft.docx', modified: 300 },
+      { name: 'paper.tex', path: '/w/Publication/paper.tex', relativePath: 'Publication/paper.tex', modified: 200 },
+      { name: 'ignore.py', path: '/w/Experiment/node_modules/ignore.py', relativePath: 'Experiment/node_modules/ignore.py', modified: 500 },
+    ]);
+    expect(result.filesSource).toBe('stage');
+    expect(result.files.map(f => f.relativePath)).toEqual(['Publication/paper.tex']);
+  });
+
+  it('falls back to workspace research files for existing non-pipeline projects', () => {
+    const result = selectOutputFiles([
+      { name: 'manuscript.docx', path: '/w/manuscript.docx', relativePath: 'manuscript.docx', modified: 200 },
+      { name: '~$manuscript.docx', path: '/w/~$manuscript.docx', relativePath: '~$manuscript.docx', modified: 950 },
+      { name: 'slides.pptx', path: '/w/04_学术汇报/slides.pptx', relativePath: '04_学术汇报/slides.pptx', modified: 350 },
+      { name: 'fig1.png', path: '/w/figures/fig1.png', relativePath: 'figures/fig1.png', modified: 400 },
+      { name: 'sim.py', path: '/w/code/sim.py', relativePath: 'code/sim.py', modified: 300 },
+      { name: 'refs.bib', path: '/w/refs.bib', relativePath: 'refs.bib', modified: 100 },
+      { name: 'debug.log', path: '/w/debug.log', relativePath: 'debug.log', modified: 900 },
+      { name: '.env.md', path: '/w/.env.md', relativePath: '.env.md', modified: 900 },
+      { name: 'skill.md', path: '/w/.agents/skills/skill.md', relativePath: '.agents/skills/skill.md', modified: 900 },
+      { name: 'cache.py', path: '/w/__pycache__/cache.py', relativePath: '__pycache__/cache.py', modified: 900 },
+      { name: 'brief.md', path: '/w/.pipeline/docs/brief.md', relativePath: '.pipeline/docs/brief.md', modified: 900 },
+    ]);
+    expect(result.filesSource).toBe('workspace');
+    expect(result.files.map(f => f.relativePath)).toEqual([
+      'figures/fig1.png',
+      '04_学术汇报/slides.pptx',
+      'code/sim.py',
+      'manuscript.docx',
+      'refs.bib',
+    ]);
+  });
+
+  it('picks root goal fallback docs in priority order and extracts clean summary text', () => {
+    expect(findGoalFallbackPath([
+      { name: 'CLAUDE.md', path: '/w/CLAUDE.md', relativePath: 'CLAUDE.md' },
+      { name: 'README.md', path: '/w/sub/README.md', relativePath: 'sub/README.md' },
+      { name: 'AGENTS.md', path: '/w/AGENTS.md', relativePath: 'AGENTS.md' },
+    ])).toBe('AGENTS.md');
+
+    const md = `---
+title: test
+---
+<!-- comment -->
+[![badge](https://img.shields.io/badge/a-b)](https://example.com)
+
+# Bus-Metro Coordination Model
+
+This study optimizes **feeder bus** headways and [transfer spacing](https://example.com) under demand uncertainty.
+\`\`\`python
+print("ignore code")
+\`\`\`
+`;
+    expect(extractGoalFromMarkdown(md)).toBe(
+      'Bus-Metro Coordination Model This study optimizes feeder bus headways and transfer spacing under demand uncertainty.',
+    );
+  });
+
+  it('merges native and top-level T3 sessions by recency while filtering subagent and archived threads', () => {
+    const merged = mergeOverviewSessions(
+      [
+        { id: 'native-old', __provider: 'claude', title: 'Old native chat', updated_at: '2026-12-16T10:00:00Z' },
+        { id: 'native-new', __provider: 'codex', title: 'Recent native chat', updated_at: '2026-12-16T14:00:00Z' },
+      ],
+      [
+        { id: 't3-latest', title: 'Cross-model analysis', updatedAt: '2026-12-16T16:00:00Z', model: 'gemini-4-neon', effort: 'medium' },
+        { id: 't3-mid', title: 'Earlier T3 thread', updatedAt: '2026-12-16T12:00:00Z', model: 'claude-sonnet-5-5', effort: 'high' },
+        { id: 't3-sub', title: 'Worker subagent', updatedAt: '2026-12-16T18:00:00Z', model: 'gemini-4-carbon', effort: 'low', isSubagent: true },
+        { id: 't3-arch', title: 'Archived thread', updatedAt: '2026-12-16T19:00:00Z', model: 'gpt-5.4', effort: 'high', archived: true },
+      ],
+      'New Session',
+    );
+    expect(merged.map(item => [item.kind, item.title, item.subtitle])).toEqual([
+      ['t3', 'Cross-model analysis', 'T3 · gemini-4-neon'],
+      ['native', 'Recent native chat', 'codex'],
+      ['t3', 'Earlier T3 thread', 'T3 · claude-sonnet-5-5'],
+      ['native', 'Old native chat', 'claude'],
+    ]);
   });
 });

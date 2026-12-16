@@ -63,6 +63,7 @@ function resolveModelAndEffort(
 export default function T3Chat({
   projectName,
   initialText,
+  initialChatId,
   taskDraft,
   onExit,
   sendByCtrlEnter = false,
@@ -70,6 +71,8 @@ export default function T3Chat({
   const strings = useT3Strings();
   const quotas = useModelQuotas();
   const initialDraftText = typeof initialText === 'string' && initialText.trim() ? initialText : '';
+  const initialTargetChatId =
+    typeof initialChatId === 'string' && initialChatId.trim() ? initialChatId.trim() : null;
 
   // Overview state
   const [models, setModels] = useState<T3ModelOption[]>([]);
@@ -117,7 +120,9 @@ export default function T3Chat({
   const userSelectionDirtyRef = useRef<boolean>(false);
   const lastSyncedChatIdRef = useRef<string | null>(null);
   const lastSettledRef = useRef<boolean | null>(null);
-  const preferNewChatRef = useRef<boolean>(Boolean(initialDraftText));
+  const preferNewChatRef = useRef<boolean>(Boolean(initialDraftText) && !initialTargetChatId);
+  const pendingInitialChatIdRef = useRef<string | null>(initialTargetChatId);
+  const lastAppliedInitialChatIdRef = useRef<string | null>(initialTargetChatId);
   const lastAppliedInitialTextRef = useRef<string>(initialDraftText);
   const lastAppliedTaskDraftRef = useRef<{ text: string } | undefined>(undefined);
 
@@ -315,20 +320,27 @@ export default function T3Chat({
         setIsLoadingOverview(false);
 
         if (selectInitial && !preferNewChatRef.current && activeChatIdRef.current === null) {
-          const latest = pickLatestChat(data.chats);
-          if (latest) {
-            activeChatIdRef.current = latest.id;
-            setActiveChatId(latest.id);
+          const requestedId = pendingInitialChatIdRef.current;
+          pendingInitialChatIdRef.current = null;
+          const requestedChat = requestedId ? data.chats.find((c) => c.id === requestedId) : null;
+          const latest = requestedChat ?? (!requestedId ? pickLatestChat(data.chats) : null);
+          const targetId = requestedId || latest?.id || null;
+
+          if (targetId) {
+            activeChatIdRef.current = targetId;
+            setActiveChatId(targetId);
             setActiveChat(null);
             userSelectionDirtyRef.current = false;
             lastSyncedChatIdRef.current = null;
             lastSettledRef.current = null;
 
-            const initialChoice = resolveModelAndEffort(data.models, latest.model, latest.effort);
-            setSelectedModel(initialChoice.model);
-            setSelectedEffort(initialChoice.effort);
+            if (latest) {
+              const initialChoice = resolveModelAndEffort(data.models, latest.model, latest.effort);
+              setSelectedModel(initialChoice.model);
+              setSelectedEffort(initialChoice.effort);
+            }
 
-            void loadChatDetail(latest.id, { showLoading: true });
+            void loadChatDetail(targetId, { showLoading: true });
             return;
           }
         }
@@ -380,8 +392,11 @@ export default function T3Chat({
     lastSyncedChatIdRef.current = null;
     lastSettledRef.current = null;
 
+    const nextChatId = typeof initialChatId === 'string' && initialChatId.trim() ? initialChatId.trim() : null;
     const hasInitial = typeof initialText === 'string' && initialText.trim().length > 0;
-    preferNewChatRef.current = hasInitial;
+    preferNewChatRef.current = hasInitial && !nextChatId;
+    pendingInitialChatIdRef.current = nextChatId;
+    lastAppliedInitialChatIdRef.current = nextChatId;
     lastAppliedInitialTextRef.current = hasInitial ? initialText : '';
     lastAppliedTaskDraftRef.current = undefined;
 
@@ -403,9 +418,9 @@ export default function T3Chat({
     setSelectedModel('');
     setSelectedEffort('');
     setAttachments([]);
-    setDraft(hasInitial ? initialText : '');
+    setDraft(hasInitial && !nextChatId ? initialText : '');
 
-    void loadOverview({ selectInitial: !hasInitial, showLoading: true });
+    void loadOverview({ selectInitial: !preferNewChatRef.current, showLoading: true });
 
     return () => {
       mountedRef.current = false;
@@ -504,6 +519,23 @@ export default function T3Chat({
     },
     [abortDetailFetch, chats, loadChatDetail],
   );
+
+  // Switch directly when initialChatId changes while mounted
+  useEffect(() => {
+    const nextChatId = typeof initialChatId === 'string' && initialChatId.trim() ? initialChatId.trim() : null;
+    if (!nextChatId || nextChatId === lastAppliedInitialChatIdRef.current) {
+      return;
+    }
+    lastAppliedInitialChatIdRef.current = nextChatId;
+    pendingInitialChatIdRef.current = nextChatId;
+    if (submittingRef.current) {
+      return;
+    }
+    if (overviewLoaded) {
+      pendingInitialChatIdRef.current = null;
+      handleSelectChat(nextChatId);
+    }
+  }, [initialChatId, overviewLoaded, handleSelectChat]);
 
   const handleNewChat = useCallback(() => {
     if (submittingRef.current) return;
