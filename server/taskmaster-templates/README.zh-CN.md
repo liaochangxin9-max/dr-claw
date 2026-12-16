@@ -63,17 +63,31 @@
 - `task_blueprints`：任务蓝图（按顺序生成任务）。
 - `recommended_skills`：建议技能列表。
 
+## 当前模板（transport-adapt 分支）
+
+| 模板 | 用途 |
+|---|---|
+| `transport-analytical-optimization.json` | 解析与优化模型类交通研究 |
+| `transport-empirical-data.json` | 实证数据分析类交通研究 |
+| `transport-review.json` | 综述类 |
+
+三个模板由 `scripts/generate-transport-templates.py` 生成，修改时改脚本再重新生成，不要手改 JSON。上游的 3 个 AI 研究模板移到了 `_archive/`，后端只读本目录顶层的 `.json`，所以界面上不再显示。
+
+阶段键沿用上游的 5 个，只改含义：`survey` 文献调研，`ideation` 问题界定与研究设计，`experiment` 数据处理与实验，`publication` 写稿，`promotion` 投稿、修回与汇报。
+
 ## 阶段 Skills 映射表
 
-当前后端使用的阶段技能映射（当任务没有显式 `recommended_skills` 时会作为兜底）：
+当前 `skills/stage-skill-map.json`（读取失败时后端用 `taskmaster.js` 里的同一套兜底）：
 
 | 阶段 | 基础技能 | 按任务类型补充 |
 |---|---|---|
-| `survey` | `inno-deep-research`, `academic-researcher`, `dataset-discovery` | `exploration` -> `inno-deep-research`、`academic-researcher`、`dataset-discovery`，`analysis` -> `inno-deep-research`、`academic-researcher` |
-| `ideation` | `inno-pipeline-planner`, `inno-idea-generation`, `inno-prepare-resources` | `analysis` -> `inno-idea-generation`、`academic-researcher`，`exploration` -> `inno-idea-generation`、`inno-code-survey` |
-| `experiment` | `inno-code-survey`, `inno-experiment-dev`, `inno-experiment-analysis` | `implementation` -> `inno-experiment-dev`，`analysis` -> `inno-experiment-analysis`，`exploration` -> `inno-code-survey` |
-| `publication` | `ml-paper-writing`, `inno-reference-audit`, `inno-rclone-to-overleaf` | `writing` -> `ml-paper-writing`，`analysis` -> `inno-reference-audit` |
-| `promotion` | `making-academic-presentations` | `scripting`/`rendering`/`narration`/`delivery` -> `making-academic-presentations` |
+| `survey` | `academic-research-suite`、`nature-academic-search`、`nature-literature-pipeline` | `exploration` -> `nature-downloader`，`analysis` -> `nature-paper-card` |
+| `ideation` | `inno-pipeline-planner`、`academic-research-suite`、`grilling` | `analysis` -> `aris-novelty-check` |
+| `experiment` | `inno-experiment-dev`、`nature-statistics`、`nature-experiment-log` | `implementation` -> `inno-code-survey`，`analysis` -> `inno-experiment-analysis`、`aris-result-to-claim`、`nature-figure` |
+| `publication` | `transport-paper-writing`、`nature-writing`、`transport-academic-english` | `writing` -> `nature-polishing`、`humanizer`、`nature-figure`，`analysis` -> `nature-ref-verifier`、`nature-reviewer` |
+| `promotion` | `nature-response`、`academic-research-suite` | `scripting`/`rendering` -> `nature-paper2ppt`，`delivery` -> `nature-paper2word`、`transport-paper-writing` |
+
+除 `inno-*`、`aris-*` 和 `transport-paper-writing` 外，这些技能来自用户技能目录 `~/.dr-claw/skills`，由 `scripts/link-user-skills.ps1` 建立链接。
 
 每个任务推荐技能的合成优先级：
 
@@ -89,11 +103,13 @@
 - `id`：蓝图任务 ID（稳定）。
 - `title`：任务标题。
 - `description`：任务描述。
-- `taskType`：任务类型（如 `analysis`、`implementation`、`writing`、`exploration`、`scripting`、`rendering`、`narration`、`delivery`）。
+- `taskType`：任务类型（`analysis`、`implementation`、`writing`、`exploration`、`scripting`、`rendering`、`delivery`）。
 - `priority`：可选，`low/medium/high`。
 - `dependencies`：可选，依赖任务 ID 数组。
 - `inputsNeeded`：可选，输入依赖路径或条件。
-- `recommended_skills`：可选，任务级技能建议。
+- `recommended_skills`：可选，任务级技能建议，不超过 3 个。
+- `acceptance`：验收标准，生成任务时写进任务的 `testStrategy`，并出现在提示词里。
+- `evidence_required`：最低证据等级（实测 / 推断 / 未验证），与 `acceptance` 一起写进 `testStrategy`。
 - `nextActionPrompt`：可选，Chat 接力提示词。
 
 ## 最小模板示例

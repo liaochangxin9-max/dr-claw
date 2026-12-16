@@ -1120,24 +1120,14 @@
   ],
   "recommendedSkills": [
     "inno-pipeline-planner",
-    "dataset-discovery",
-    "inno-deep-research",
-    "academic-researcher",
     "inno-code-survey",
-    "inno-idea-generation",
     "inno-idea-eval",
     "inno-experiment-dev",
     "aris-compute-guard",
     "inno-experiment-analysis",
-    "ml-paper-writing",
-    "inno-reference-audit",
-    "inno-humanizer",
-    "inno-paper-reviewer",
-    "inno-rebuttal",
-    "inno-grant-proposal",
-    "making-academic-presentations",
     "aris-novelty-check",
-    "ds-figure-polish"
+    "aris-result-to-claim",
+    "transport-paper-writing"
   ],
   "domainCsAiExceptions": [
     "bioinformatics-init-analysis",

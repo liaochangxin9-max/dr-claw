@@ -154,9 +154,11 @@ export async function loadGlobalSkillPrefs({ skillNames = [], db } = {}) {
       // Unreadable value: rebuild it below.
     }
   }
-  const hasProjects = projectDb.getAllProjects().length > 0;
+  // transport-adapt: always start from the recommended set. Upstream starts installs that already
+  // have projects on 'all', but the first project is often added before these prefs are first read,
+  // which turned every fresh install into 'all' and re-enabled skills that overlap the user's own.
   const prefs = {
-    baseline: hasProjects ? 'all' : 'recommended',
+    baseline: 'recommended',
     overrides: {},
     knownSkills: [...skillNames],
   };

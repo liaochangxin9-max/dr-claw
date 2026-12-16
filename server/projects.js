@@ -3157,7 +3157,17 @@ async function deleteTrashedProject(projectName, mode = 'logical', userId = null
  * Failures are logged but do not throw (project add still succeeds).
  */
 async function ensureProjectSkillLinks(projectPath) {
+  // transport-adapt: a project with its own AGENTS.md/CLAUDE.md keeps its own layout, so Dr. Claw
+  // does not add the stage folders or instance.json to it (skills are still linked below).
+  let userManaged = false;
   try {
+    const { hasUserRuleFiles } = await import('./templates/index.js');
+    userManaged = await hasUserRuleFiles(projectPath);
+  } catch (err) {
+    console.error('[projects] Failed to check for project rule files:', err.message);
+  }
+
+  if (!userManaged) try {
     for (const dir of PROJECT_PIPELINE_FOLDERS) {
       await fs.mkdir(path.join(projectPath, dir), { recursive: true });
     }
@@ -3186,7 +3196,7 @@ async function ensureProjectSkillLinks(projectPath) {
 
   // Keep creating instance.json for new projects.
   const instancePath = path.join(projectPath, 'instance.json');
-  try {
+  if (!userManaged) try {
     const projectBasename = path.basename(projectPath);
     const createdAt = new Date().toISOString();
     const instanceId = `${projectBasename}_${createdAt.replace(/[:.]/g, '-')}`;

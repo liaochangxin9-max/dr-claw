@@ -16,14 +16,43 @@ export async function collectSkillDirs(baseDir) {
       return;
     }
     for (const entry of entries) {
-      if (entry.isDirectory() && !entry.name.startsWith('.')) {
-        await walk(path.join(dir, entry.name));
+      if (entry.name.startsWith('.')) continue;
+      const entryPath = path.join(dir, entry.name);
+      // Follow links to directories too: user skills are often linked in (junctions on Windows).
+      if (entry.isDirectory() || (entry.isSymbolicLink() && await isDirectory(entryPath))) {
+        await walk(entryPath);
       }
     }
   }
 
   await walk(baseDir);
   return results;
+}
+
+async function isDirectory(target) {
+  try {
+    return (await fs.stat(target)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Link a directory. On Windows a junction is used: it needs no administrator rights or
+ * Developer Mode, while a directory symlink fails with EPERM without them.
+ */
+export async function linkDirectory(target, linkPath, platform = process.platform) {
+  await fs.symlink(target, linkPath, platform === 'win32' ? 'junction' : 'dir');
+}
+
+/** Link a file, falling back to a copy where file symlinks are not permitted (Windows). */
+export async function linkOrCopyFile(target, linkPath) {
+  try {
+    await fs.symlink(target, linkPath, 'file');
+  } catch (err) {
+    if (err.code !== 'EPERM' && err.code !== 'EACCES') throw err;
+    await fs.copyFile(target, linkPath);
+  }
 }
 
 function escapeCell(text) {
@@ -222,7 +251,7 @@ export async function syncProjectSkillLinks({ projectPath, skillsRoot, skillsRoo
         if (enabledNames.has(name)) {
           try { await fs.unlink(linkPath); } catch { /* missing, or a real directory */ }
           if (otherPath) await removeLinkIntoRoots(otherPath, roots);
-          await fs.symlink(absolutePath, linkPath, 'dir');
+          await linkDirectory(absolutePath, linkPath);
         } else {
           await removeLinkIntoRoots(linkPath, roots);
           if (otherPath) await removeLinkIntoRoots(otherPath, roots);
@@ -251,7 +280,7 @@ export async function syncProjectSkillLinks({ projectPath, skillsRoot, skillsRoo
       try {
         await fs.access(srcJson);
         try { await fs.unlink(destJson); } catch { /* not there yet */ }
-        await fs.symlink(srcJson, destJson, 'file');
+        await linkOrCopyFile(srcJson, destJson);
       } catch (err) {
         if (err.code !== 'ENOENT') {
           console.error(`[skills] Failed to link ${jsonFile} in ${dir}/skills:`, err.message);

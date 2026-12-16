@@ -123,11 +123,12 @@ describe('loadGlobalSkillPrefs first run', () => {
     };
   }
 
-  it('keeps every skill on for installs that already have projects', async () => {
+  // transport-adapt: installs that already have projects also start on the recommended set.
+  it('starts installs that already have projects on the recommended set', async () => {
     const db = fakeDb(2);
     const prefs = await loadGlobalSkillPrefs({ skillNames: ['a', 'b'], db });
-    expect(prefs).toEqual({ baseline: 'all', overrides: {}, knownSkills: ['a', 'b'] });
-    expect(JSON.parse(db.store.get('skills.defaults')).baseline).toBe('all');
+    expect(prefs).toEqual({ baseline: 'recommended', overrides: {}, knownSkills: ['a', 'b'] });
+    expect(JSON.parse(db.store.get('skills.defaults')).baseline).toBe('recommended');
   });
 
   it('uses the recommended set on a fresh install', async () => {
@@ -365,10 +366,9 @@ describe('skill defaults routes', () => {
     await mkdir(projectPath, { recursive: true });
     database.projectDb.upsertProject('proj', 1, 'Proj', projectPath, 0, null, { keep: 'me' });
 
-    // An install that already has projects keeps every skill on.
+    // transport-adapt: an install that already has projects starts on the recommended set.
     const before = await call('GET', '/defaults?projectName=proj');
-    expect(before.body.baseline).toBe('all');
-    expect(before.body.skills.every((s) => s.enabled)).toBe(true);
+    expect(before.body.baseline).toBe('recommended');
 
     const narrowed = await call('PUT', '/defaults', { baseline: 'recommended' });
     const target = narrowed.body.skills.find((s) => !s.enabled);

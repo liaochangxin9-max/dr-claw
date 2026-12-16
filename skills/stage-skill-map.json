@@ -1,189 +1,81 @@
 {
   "survey": {
     "base": [
-      "inno-deep-research",
-      "gemini-deep-research",
-      "academic-researcher",
-      "dataset-discovery",
-      "biorxiv-database",
-      "aris-idea-discovery",
-      "aris-research-lit",
-      "ds-scout",
-      "managing-obsidian-notes"
+      "academic-research-suite",
+      "nature-academic-search",
+      "nature-literature-pipeline"
     ],
     "byTaskType": {
-      "analysis": [
-        "inno-deep-research",
-        "gemini-deep-research",
-        "academic-researcher",
-        "aris-research-lit"
-      ],
       "exploration": [
-        "inno-deep-research",
-        "gemini-deep-research",
-        "dataset-discovery",
-        "biorxiv-database",
-        "academic-researcher",
-        "aris-research-lit",
-        "aris-arxiv",
-        "aris-semantic-scholar",
-        "ds-scout"
+        "nature-downloader"
+      ],
+      "analysis": [
+        "nature-paper-card"
       ]
     }
   },
   "ideation": {
     "base": [
       "inno-pipeline-planner",
-      "inno-prepare-resources",
-      "inno-deep-research",
-      "dataset-discovery",
-      "inno-idea-generation",
-      "inno-idea-eval",
-      "biorxiv-database",
-      "academic-researcher",
-      "aris-idea-discovery",
-      "aris-idea-creator",
-      "ds-idea",
-      "managing-obsidian-notes"
+      "academic-research-suite",
+      "grilling"
     ],
     "byTaskType": {
       "analysis": [
-        "inno-idea-generation",
-        "inno-idea-eval",
-        "inno-deep-research",
-        "academic-researcher",
-        "aris-novelty-check",
-        "aris-research-review",
-        "ds-idea"
-      ],
-      "exploration": [
-        "inno-idea-generation",
-        "inno-code-survey",
-        "inno-deep-research",
-        "dataset-discovery",
-        "biorxiv-database",
-        "academic-researcher",
-        "aris-idea-creator",
         "aris-novelty-check"
-      ],
-      "implementation": [
-        "inno-prepare-resources"
       ]
     }
   },
   "experiment": {
     "base": [
-      "aris-compute-guard",
-      "inno-code-survey",
-      "dataset-discovery",
       "inno-experiment-dev",
-      "inno-experiment-analysis",
-      "bioinformatics-init-analysis",
-      "aris-experiment-bridge",
-      "aris-run-experiment",
-      "autoresearch",
-      "ds-experiment",
-      "ds-baseline",
-      "managing-obsidian-notes"
+      "nature-statistics",
+      "nature-experiment-log"
     ],
     "byTaskType": {
       "implementation": [
-        "inno-experiment-dev",
-        "bioinformatics-init-analysis",
-        "aris-experiment-bridge",
-        "aris-experiment-plan",
-        "autoresearch",
-        "ds-experiment",
-        "ds-baseline"
+        "inno-code-survey"
       ],
       "analysis": [
         "inno-experiment-analysis",
-        "bioinformatics-init-analysis",
         "aris-result-to-claim",
-        "ds-analysis-campaign",
-        "ds-optimize"
-      ],
-      "exploration": [
-        "inno-code-survey",
-        "dataset-discovery",
-        "inno-deep-research",
-        "biorxiv-database"
+        "nature-figure"
       ]
     }
   },
   "publication": {
     "base": [
-      "ml-paper-writing",
-      "inno-figure-gen",
-      "inno-paper-reviewer",
-      "inno-rebuttal",
-      "inno-humanizer",
-      "writing-style",
-      "inno-reference-audit",
-      "inno-rclone-to-overleaf",
-      "scientific-writing",
-      "inno-grant-proposal",
-      "aris-paper-writing",
-      "aris-auto-review-loop",
-      "aris-rebuttal",
-      "ds-write",
-      "ds-review",
-      "ds-rebuttal",
-      "managing-obsidian-notes"
+      "transport-paper-writing",
+      "nature-writing",
+      "transport-academic-english"
     ],
     "byTaskType": {
       "writing": [
-        "ml-paper-writing",
-        "inno-figure-gen",
-        "inno-rebuttal",
-        "inno-humanizer",
-        "writing-style",
-        "scientific-writing",
-        "inno-grant-proposal",
-        "aris-paper-writing",
-        "aris-paper-write",
-        "aris-paper-figure",
-        "aris-paper-compile",
-        "ds-write",
-        "ds-figure-polish",
-        "ds-finalize"
+        "nature-polishing",
+        "humanizer",
+        "nature-figure"
       ],
       "analysis": [
-        "inno-paper-reviewer",
-        "inno-rebuttal",
-        "inno-reference-audit",
-        "inno-deep-research",
-        "aris-auto-review-loop",
-        "aris-rebuttal",
-        "ds-review",
-        "ds-rebuttal"
-      ],
-      "delivery": [
-        "inno-rclone-to-overleaf"
+        "nature-ref-verifier",
+        "nature-reviewer"
       ]
     }
   },
   "promotion": {
     "base": [
-      "making-academic-presentations",
-      "aris-paper-poster",
-      "aris-paper-slides",
-      "managing-obsidian-notes"
+      "nature-response",
+      "academic-research-suite"
     ],
     "byTaskType": {
       "scripting": [
-        "making-academic-presentations",
-        "aris-paper-slides"
+        "nature-paper2ppt"
       ],
       "rendering": [
-        "making-academic-presentations",
-        "aris-paper-poster"
-      ],
-      "narration": [
-        "making-academic-presentations"
+        "nature-paper2ppt"
       ],
       "delivery": [
-        "making-academic-presentations"
+        "nature-paper2word",
+        "transport-paper-writing"
       ]
     }
   },

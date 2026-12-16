@@ -1,0 +1,81 @@
+%% Transportation Research Part A–E 投稿骨架（elsarticle）
+%% elsarticle 为 Elsevier 官方文档类，LPPL 1.3，TeX Live / MiKTeX 自带（https://ctan.org/pkg/elsarticle）。
+%% Elsevier 说明页：https://www.elsevier.com/researcher/author/policies-and-guidelines/latex-instructions
+%% 五刊投稿时不强制参考文献样式，前后一致即可；这里用作者-年份（elsarticle-harv），录用后按期刊样式统一。
+%% 行内 % 注释是写作提示，章节合同见 ../../references/section-contracts.md。
+\documentclass[preprint,12pt,authoryear]{elsarticle}
+
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{lineno}   % 审稿行号；TR-E 指南写明“不要加行号”，投 TR-E 时去掉 \linenumbers
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{lemma}{Lemma}
+\newdefinition{remark}{Remark}
+\newproof{proof}{Proof}
+
+\journal{Transportation Research Part B: Methodological}  % 改成目标期刊
+
+\begin{document}
+
+\begin{frontmatter}
+\title{Manuscript Title}  % TR-E：不超过 12 词，不全大写
+
+%% TR-E 双盲：匿名稿删去作者块，作者信息放单独标题页；TR-A/B/C/D 单盲可保留。
+\author[a]{Author One\corref{cor1}}
+\ead{email@example.org}
+\author[b]{Author Two}
+\cortext[cor1]{Corresponding author.}
+\affiliation[a]{organization={Department, University}, city={City}, country={Country}}
+\affiliation[b]{organization={Department, University}, city={City}, country={Country}}
+
+\begin{abstract}
+% TR-A/B/C/E 不超过 250 词，TR-D 不超过 150 词；摘要中的引用写全。
+\end{abstract}
+
+%% Highlights 作为单独文件提交（3–5 条，每条不超过 85 字符含空格），见 ../word/TR_Highlights.docx
+
+\begin{keyword}
+% 1–7 个，用 \sep 分隔，避免含 and、of 的多词关键词
+keyword one \sep keyword two
+\end{keyword}
+\end{frontmatter}
+
+\linenumbers
+
+\section{Introduction}\label{sec:intro}
+% 现实问题与规模 → 既有做法及后果 → 缺口 → 本文做法 → 2–4 条贡献 → 结构段
+
+\section{Literature review}\label{sec:lit}
+% 按研究脉络分小节，每节末点出不足并回扣本文；最后一节定位本文
+
+\section{Problem description and model}\label{sec:model}
+% 系统描述 → 假设（逐条带依据）→ 符号表 → 模型 → 性质
+
+\section{Solution method}\label{sec:method}
+% 为何不直接用求解器 → 算法 → 复杂度或收敛性
+
+\section{Numerical experiments}\label{sec:exp}
+% 每个小节对应论断-证据矩阵的一行：设置与数据、基准比较、案例、敏感性、管理启示
+
+\section{Conclusions}\label{sec:concl}
+% 回答研究问题；局限对应具体假设；未来研究具体可做
+
+\section*{CRediT authorship contribution statement}
+\section*{Declaration of competing interest}
+% 以投稿系统 declarations tool 生成的文件为准
+\section*{Data availability}
+\section*{Acknowledgements}
+% A/B/C/D：单独一节，位于参考文献前。无资助时用期刊指定句。
+%% 用过生成式 AI 时在参考文献前加：
+%% \section*{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}
+
+\appendix
+\section{Proofs}\label{app:proofs}
+% 附录公式、表、图自动编号为 A.1
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{references}
+
+\end{document}

@@ -19,10 +19,15 @@ Read only what you need:
 
 ## Non-negotiables
 
-- Work only inside the current project directory.
+- Write only inside the current project directory. Reading the user's writing knowledge base and global skills listed in `.pipeline/AGENT_GUIDE.md` is allowed.
+- If the project already has its own rules (`AGENTS.md`, `CLAUDE.md`, decision logs), read them first. Settled parameters, terminology and rejected options are copied into the brief as-is and never re-proposed.
 - Do not fabricate papers, datasets, metrics, or results.
 - Ask follow-up questions when information is vague; do not guess.
-- Ask in small batches (2-3 questions), not a long static form.
+- Ask in small batches (2-3 questions), not a long static form. Talk to the user in Chinese.
+
+## Stage meaning (transport-adapt)
+
+The five stage keys are unchanged, but mean: `survey` 文献调研, `ideation` 问题界定与研究设计, `experiment` 数据处理与实验, `publication` 写稿, `promotion` 投稿、修回与汇报.
 
 ## Workflow
 
@@ -32,7 +37,7 @@ Check:
 - `.pipeline/docs/research_brief.json`
 - `.pipeline/tasks/tasks.json`
 - `instance.json` (legacy source)
-- Content in `Survey/`, `Ideation/`, `Experiment/`, `Publication/`, and `Promotion/` directories (to detect pre-existing artifacts)
+- Content in `Survey/`, `Ideation/`, `Experiment/`, `Publication/`, and `Promotion/` directories, or the project's own folders and rule files (`AGENTS.md`, decision logs, manuscripts), to detect pre-existing artifacts
 
 If brief exists, summarize title, goal, current `startStage`, and completion status, then ask:
 - Refine existing brief/tasks
@@ -42,30 +47,33 @@ If brief exists, summarize title, goal, current `startStage`, and completion sta
 ## 2) Collect project context via conversation
 
 Capture at least:
-- Topic/problem
-- Goal or hypothesis
-- Success criteria or evaluation signal
+- Topic/problem and research type (analytical/optimization model, empirical data analysis, or review)
+- Target journal (e.g. Transportation Science, TR-B, TR-C)
+- Study object or study area, and data or parameter sources
+- Method family and evaluation indicators
 - Current survey depth or known reference set
 
 **Determine the starting stage** early in the conversation:
 - Ask what the user already has: "Do you already have a research idea, experimental results, or are you starting from scratch?"
 - If the user mainly needs literature review, gap analysis, or reference collection -> `startStage = "survey"`
-- If the user has a concrete idea with problem framing and success criteria -> `startStage = "experiment"`
-- If the user has experimental results and analysis -> `startStage = "publication"`
-- If the user already has a paper/manuscript and mainly needs a homepage, slide deck, narration, or demo assets -> `startStage = "promotion"`
+- If the literature base exists and the model setting, hypotheses or parameters still need to be fixed -> `startStage = "ideation"`
+- If the setting and parameters are fixed and the model or analysis needs to be implemented and run -> `startStage = "experiment"`
+- If results exist and the user is drafting, revising, or handling advisor comments -> `startStage = "publication"`
+- If the manuscript is essentially done and the user needs submission materials, reviewer responses, or a talk -> `startStage = "promotion"`
 - If the user is starting from scratch or only has a vague direction -> `startStage = "survey"` (default)
-- Detect automatically from conversation context (e.g., "I already ran all experiments" implies publication; "I need slides for my paper" implies promotion).
+- Detect automatically from conversation context and existing project files (e.g. a Word manuscript with advisor comments implies publication; reviewer reports imply promotion).
 
 Typical question buckets:
-- Project identity: topic, prior paper/method/dataset, target venue (optional)
-- Scope and method: core question, approach, expected outcome
-- Evaluation: data source, metrics/protocol, baseline expectations
+- Project identity: topic, research type, target journal
+- Scope and method: research questions, study object, model setting or hypotheses, method family
+- Evidence: data and parameter sources, indicators, benchmarks (analytical solutions, classic formulas, prior results)
 
 Adapt to context:
 - Skip already-provided details.
 - **Skip questions for stages before `startStage`**: If starting from experiment, do not ask survey or ideation questions in detail — just capture a brief summary of the existing context in those sections.
 - If exploratory, keep experiment/publication/promotion sections lightweight.
 - If user provides concrete plan, prepare for `pipeline.mode = "plan"`; otherwise use `"idea"`.
+- If the brief was created from a transport template in the UI, it already contains the pipeline: refine it instead of rebuilding. Otherwise build the pipeline from `references/brief-schema.md`.
 
 ## 3) Write pipeline files
 
@@ -82,8 +90,9 @@ Rules:
 - **Generate tasks only for stages >= `startStage`** in the stage order (survey < ideation < experiment < publication < promotion).
 - For skipped stages: still populate their `sections.*` fields in the brief with whatever context the user provided, but do not create task blueprints or tasks for them.
 - Tailor blueprint titles/descriptions to the user topic (never generic filler).
-- Keep quality gates domain-appropriate.
-- Resolve recommended skills from local available skills (`.agents/skills/` or `skills/`), optionally using `stage-skill-map.json` if present.
+- Every blueprint has `acceptance` and `evidence_required` (see `references/brief-schema.md`).
+- Keep quality gates domain-appropriate; at most 2 `required_elements` per stage and at most 30 tasks in total.
+- Resolve recommended skills from `stage-skill-map.json` and the project's linked skills (`.claude/skills/`, `.agents/skills/`); at most 3 per blueprint.
 
 ## 4) Summarize and confirm next action
 

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'url';
 import { extractProjectDirectory } from '../projects.js';
 import { detectTaskMasterMCPServer } from '../utils/mcp-detector.js';
 import { broadcastTaskMasterProjectUpdate, broadcastTaskMasterTasksUpdate } from '../utils/taskmaster-websocket.js';
+import { writePipelineGuide } from '../templates/index.js';
 
 const router = express.Router();
 const PIPELINE_DIR = '.pipeline';
@@ -25,57 +26,54 @@ const DEFAULT_RESEARCH_BRIEF_FILENAME = 'research_brief.json';
 const DEFAULT_MAX_TASKS = 30;
 const STAGE_ORDER = ['survey', 'ideation', 'experiment', 'publication', 'promotion'];
 const STAGE_LABELS = {
-    survey: 'Survey',
-    ideation: 'Ideation',
-    experiment: 'Experiment',
-    publication: 'Publication',
-    promotion: 'Promotion',
-    presentation: 'Promotion',
+    survey: '文献调研',
+    ideation: '问题界定与研究设计',
+    experiment: '数据处理与实验',
+    publication: '写稿',
+    promotion: '投稿、修回与汇报',
+    presentation: '投稿、修回与汇报',
 };
 const STAGE_PROMPT_HINTS = {
-    survey: 'Establish the literature baseline, collect evidence, and map open gaps before committing to a direction.',
-    ideation: 'Clarify thesis, scope boundaries, and evidence framing before execution.',
-    experiment: 'Turn assumptions into an executable protocol with measurable validation criteria.',
-    publication: 'Convert outcomes into a coherent manuscript narrative with concrete submission artifacts.',
-    promotion: 'Transform research outcomes into homepage assets, visual slides, narration scripts, and demo videos.',
+    survey: '先建立文献基线：按建模路线或研究问题归类近年交通顶刊文献，每条文献可回查原文，再提炼研究空白。',
+    ideation: '明确研究问题、建模设定或研究假设、研究对象、数据来源、参数口径和评价指标；每条关键设定写出理由和期刊先例。',
+    experiment: '把设定变成可复现的计算：先做解析基准或极端情形核对，再跑正式批次；没有实际运行就没有结果，不得编造。',
+    publication: '按章节逐章写稿，附前文摘要和术语表，一章验收后再写下一章；引用和数字回原文、回结果文件核对。',
+    promotion: '准备投稿材料、逐条回复审稿意见，或把论文改成学术汇报；回复中的每处修改都要能在稿件里找到。',
 };
 const DEFAULT_STAGE_SKILL_MAP = {
     survey: {
-        base: ['inno-deep-research', 'academic-researcher', 'dataset-discovery'],
+        base: ['academic-research-suite', 'nature-academic-search', 'nature-literature-pipeline'],
         byTaskType: {
-            exploration: ['inno-deep-research', 'academic-researcher', 'dataset-discovery'],
-            analysis: ['inno-deep-research', 'academic-researcher'],
+            exploration: ['nature-downloader'],
+            analysis: ['nature-paper-card'],
         },
     },
     ideation: {
-        base: ['inno-pipeline-planner', 'inno-idea-generation', 'inno-prepare-resources'],
+        base: ['inno-pipeline-planner', 'academic-research-suite', 'grilling'],
         byTaskType: {
-            analysis: ['inno-idea-generation', 'academic-researcher'],
-            exploration: ['inno-idea-generation', 'inno-code-survey'],
+            analysis: ['aris-novelty-check'],
         },
     },
     experiment: {
-        base: ['inno-code-survey', 'inno-experiment-dev', 'inno-experiment-analysis'],
+        base: ['inno-experiment-dev', 'nature-statistics', 'nature-experiment-log'],
         byTaskType: {
-            implementation: ['inno-experiment-dev'],
-            analysis: ['inno-experiment-analysis'],
-            exploration: ['inno-code-survey'],
+            implementation: ['inno-code-survey'],
+            analysis: ['inno-experiment-analysis', 'aris-result-to-claim', 'nature-figure'],
         },
     },
     publication: {
-        base: ['ml-paper-writing', 'inno-reference-audit', 'inno-rclone-to-overleaf'],
+        base: ['transport-paper-writing', 'nature-writing', 'transport-academic-english'],
         byTaskType: {
-            writing: ['ml-paper-writing'],
-            analysis: ['inno-reference-audit'],
+            writing: ['nature-polishing', 'humanizer', 'nature-figure'],
+            analysis: ['nature-ref-verifier', 'nature-reviewer'],
         },
     },
     promotion: {
-        base: ['making-academic-presentations'],
+        base: ['nature-response', 'academic-research-suite'],
         byTaskType: {
-            scripting: ['making-academic-presentations'],
-            rendering: ['making-academic-presentations'],
-            narration: ['making-academic-presentations'],
-            delivery: ['making-academic-presentations'],
+            scripting: ['nature-paper2ppt'],
+            rendering: ['nature-paper2ppt'],
+            delivery: ['nature-paper2word', 'transport-paper-writing'],
         },
     },
 };
@@ -89,6 +87,11 @@ const DEFAULT_BRIEF_SECTIONS = {
     ideation: {
         research_goal: '',
         problem_framing: '',
+        research_questions: [],
+        study_area: '',
+        data_sources: [],
+        indicator_system: [],
+        method_family: '',
         evidence_plan: '',
         success_criteria: [],
     },
@@ -96,22 +99,26 @@ const DEFAULT_BRIEF_SECTIONS = {
         hypothesis_or_validation_goal: '',
         dataset_or_data_source: '',
         method_or_protocol: '',
+        benchmarks_or_baselines: '',
+        sensitivity_plan: '',
+        solver_and_compute: '',
         evaluation_plan: '',
     },
     publication: {
         paper_outline: '',
+        chapter_plan: [],
+        terminology_list: '',
         figures_tables_plan: '',
         artifact_plan: '',
         submission_checklist: [],
     },
     promotion: {
+        cover_letter_plan: '',
+        reviewer_response_plan: '',
         slide_outline: '',
-        deck_style: '',
-        tts_config: '',
-        video_assembly_plan: '',
-        homepage_plan: '',
     },
 };
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = path.resolve(__dirname, '..', '..', 'skills');
 const STAGE_SKILL_MAP_PATH = path.join(SKILLS_DIR, 'stage-skill-map.json');
@@ -167,171 +174,60 @@ function getStageSkillMap() {
 
 function buildDefaultBriefPipeline(stageSkillMap) {
     const map = stageSkillMap || getStageSkillMap();
+    const stage = (key, required, optional, gate, blueprints) => ({
+        required_elements: required,
+        optional_elements: optional,
+        quality_gate: gate,
+        task_blueprints: blueprints,
+        recommended_skills: (map[key]?.base || []).slice(0, 3),
+    });
     return {
         version: '1.1',
         mode: 'idea',
         stages: {
-            survey: {
-                required_elements: [
-                    'sections.survey.literature_scope',
-                    'sections.survey.synthesis_summary',
-                ],
-                optional_elements: [
-                    'sections.survey.key_references',
-                    'sections.survey.open_gaps',
-                ],
-                quality_gate: [
-                    'The literature scope is explicit and bounded',
-                    'The synthesis identifies concrete open gaps or unresolved tensions',
-                ],
-                task_blueprints: [
-                    {
-                        id: 'survey_collect_references',
-                        title: 'Collect and triage the core literature set',
-                        description: 'Assemble the most relevant references, group them by theme, and note inclusion boundaries.',
-                        taskType: 'exploration',
-                    },
-                    {
-                        id: 'survey_summarize_gaps',
-                        title: 'Summarize trends, baselines, and open gaps',
-                        description: 'Write a compact synthesis of what is known, what is contested, and where the project can contribute.',
-                        taskType: 'analysis',
-                    },
-                ],
-                recommended_skills: map.survey.base,
-            },
-            ideation: {
-                required_elements: [
-                    'sections.ideation.research_goal',
-                    'sections.ideation.problem_framing',
-                ],
-                optional_elements: [
-                    'sections.ideation.evidence_plan',
-                    'sections.ideation.success_criteria',
-                ],
-                quality_gate: [
-                    'At least one clear research direction is defined',
-                    'Problem framing and expected value are specific',
-                ],
-                task_blueprints: [
-                    {
-                        id: 'ideation_generate_candidates',
-                        title: 'Generate and compare candidate research directions',
-                        description: 'Produce multiple candidate directions and compare novelty, feasibility, and expected impact.',
-                        taskType: 'exploration',
-                    },
-                    {
-                        id: 'ideation_select_direction',
-                        title: 'Select one direction with explicit rationale',
-                        description: 'Pick one direction and document tradeoffs and scope boundaries.',
-                        taskType: 'analysis',
-                    },
-                ],
-                recommended_skills: map.ideation.base,
-            },
-            experiment: {
-                required_elements: [
-                    'sections.experiment.hypothesis_or_validation_goal',
-                    'sections.experiment.method_or_protocol',
-                    'sections.experiment.evaluation_plan',
-                ],
-                optional_elements: [
-                    'sections.experiment.dataset_or_data_source',
-                ],
-                quality_gate: [
-                    'Validation goal can be measured objectively',
-                    'Method and evaluation protocol are executable',
-                ],
-                task_blueprints: [
-                    {
-                        id: 'experiment_define_protocol',
-                        title: 'Define executable experiment protocol',
-                        description: 'Translate method and evaluation plan into executable steps and checkpoints.',
-                        taskType: 'implementation',
-                    },
-                    {
-                        id: 'experiment_run_analysis',
-                        title: 'Run baseline analysis and record outcomes',
-                        description: 'Execute baseline validation and summarize key findings and gaps.',
-                        taskType: 'analysis',
-                    },
-                ],
-                recommended_skills: map.experiment.base,
-            },
-            publication: {
-                required_elements: [
-                    'sections.publication.paper_outline',
-                    'sections.publication.submission_checklist',
-                ],
-                optional_elements: [
-                    'sections.publication.figures_tables_plan',
-                    'sections.publication.artifact_plan',
-                ],
-                quality_gate: [
-                    'Contribution narrative and structure are coherent',
-                    'Submission checklist and artifacts are complete',
-                ],
-                task_blueprints: [
-                    {
-                        id: 'publication_outline_to_draft',
-                        title: 'Expand outline into draft sections',
-                        description: 'Convert paper outline into structured draft sections with claim-evidence alignment.',
-                        taskType: 'writing',
-                    },
-                    {
-                        id: 'publication_finalize_artifacts',
-                        title: 'Finalize figures, tables, and artifacts',
-                        description: 'Prepare final visuals and reproducibility artifacts required for submission.',
-                        taskType: 'writing',
-                    },
-                ],
-                recommended_skills: map.publication.base,
-            },
-            promotion: {
-                required_elements: [
-                    'sections.promotion.slide_outline',
-                ],
-                optional_elements: [
-                    'sections.promotion.deck_style',
-                    'sections.promotion.tts_config',
-                    'sections.promotion.video_assembly_plan',
-                    'sections.promotion.homepage_plan',
-                ],
-                quality_gate: [
-                    'Slide outline and homepage plan cover key paper contributions',
-                    'Deck style defined for visual consistency',
-                ],
-                task_blueprints: [
-                    {
-                        id: 'promotion_draft_outline',
-                        title: 'Draft slide outline and narration scripts',
-                        description: 'Create per-slide content plan with talking points based on paper contributions.',
-                        taskType: 'scripting',
-                    },
-                    {
-                        id: 'promotion_prepare_homepage',
-                        title: 'Prepare research homepage content and assets',
-                        description: 'Organize homepage sections, key visuals, and links for project promotion.',
-                        taskType: 'delivery',
-                    },
-                    {
-                        id: 'promotion_generate_slides',
-                        title: 'Generate slide images from outline and paper figures',
-                        description: 'Use nanobanana to render slide images, preferring /edit on existing HQ paper figures.',
-                        taskType: 'rendering',
-                    },
-                    {
-                        id: 'promotion_generate_narration',
-                        title: 'Generate TTS audio for slide narration',
-                        description: 'Generate one audio file per slide using edge-tts (default), Kokoro (offline), or ElevenLabs (premium).',
-                        taskType: 'narration',
-                    },
-                ],
-                recommended_skills: map.promotion?.base || map.presentation?.base || ['making-academic-presentations'],
-            },
+            survey: stage('survey',
+                ['sections.survey.literature_scope'],
+                ['sections.survey.key_references', 'sections.survey.synthesis_summary', 'sections.survey.open_gaps'],
+                ['检索范围和纳入标准写清楚，文献按建模路线或研究问题归类', '每个研究空白都有文献证据，并说明本文如何切入'],
+                [
+                    { id: 'survey_collect_references', title: '检索并归类核心文献', description: '检索近年交通顶刊相关文献，按建模路线或研究问题归类，整理成文献对照表。', taskType: 'exploration', acceptance: '每篇文献有 DOI 或可回查链接，不编造文献', evidence_required: '实测' },
+                    { id: 'survey_summarize_gaps', title: '提炼研究空白与本文切入点', description: '总结已有研究的共识、分歧和空白，写出本文的切入点。', taskType: 'analysis', acceptance: '每个空白至少有两篇文献支撑', evidence_required: '实测' },
+                ]),
+            ideation: stage('ideation',
+                ['sections.ideation.research_goal', 'sections.ideation.problem_framing'],
+                ['sections.ideation.research_questions', 'sections.ideation.study_area', 'sections.ideation.data_sources', 'sections.ideation.indicator_system', 'sections.ideation.method_family', 'sections.ideation.success_criteria'],
+                ['研究问题、研究对象和评价指标具体明确', '关键设定或假设都写出理由和期刊先例'],
+                [
+                    { id: 'ideation_define_setting', title: '确定研究设定与关键假设', description: '明确研究对象、决策变量或研究假设、数据来源和参数口径，并对照近年顶刊同类研究。', taskType: 'analysis', acceptance: '每条假设注明理由和期刊先例（论文、年份、章节）', evidence_required: '实测' },
+                ]),
+            experiment: stage('experiment',
+                ['sections.experiment.method_or_protocol', 'sections.experiment.evaluation_plan'],
+                ['sections.experiment.dataset_or_data_source', 'sections.experiment.benchmarks_or_baselines', 'sections.experiment.sensitivity_plan', 'sections.experiment.solver_and_compute'],
+                ['计算可复现：有运行命令、参数记录和输出目录', '每条结论对应图表编号和结果文件'],
+                [
+                    { id: 'experiment_implement', title: '实现模型或分析流程并做基准核对', description: '实现模型、求解或估计程序，用解析基准、极端情形或已知结果核对。', taskType: 'implementation', acceptance: '至少一项基准核对通过，并记录运行命令', evidence_required: '实测' },
+                    { id: 'experiment_analyze', title: '正式计算与结果分析', description: '跑正式批次，先看图再描述，新旧结果对比，解释机理。', taskType: 'analysis', acceptance: '每条结论对应图号和数据文件，异常点有解释或标为待查', evidence_required: '实测' },
+                ]),
+            publication: stage('publication',
+                ['sections.publication.paper_outline'],
+                ['sections.publication.chapter_plan', 'sections.publication.terminology_list', 'sections.publication.figures_tables_plan', 'sections.publication.submission_checklist'],
+                ['逐章验收，章节之间论点和术语一致', '引用和正文数字都回原文、回结果文件核对过'],
+                [
+                    { id: 'publication_draft_chapters', title: '逐章起草与修改', description: '按章节计划逐章写稿，附前文摘要和术语表，一章验收后再写下一章。', taskType: 'writing', acceptance: '每章交付前核对术语表和前文论点', evidence_required: '实测' },
+                    { id: 'publication_verify', title: '引用、数字与期刊格式核对', description: '逐条核对引用，核对正文数字与结果文件一致，按目标期刊格式定稿。', taskType: 'analysis', acceptance: '列出核对清单和未通过项', evidence_required: '实测' },
+                ]),
+            promotion: stage('promotion',
+                [],
+                ['sections.promotion.cover_letter_plan', 'sections.promotion.reviewer_response_plan', 'sections.promotion.slide_outline'],
+                ['投稿材料齐全，符合目标期刊要求', '每条审稿意见都有回复，并能在稿件中找到对应修改'],
+                [
+                    { id: 'promotion_submission_package', title: '准备投稿材料', description: '按目标期刊要求准备 cover letter、声明和其他投稿材料。', taskType: 'delivery', acceptance: '对照期刊投稿清单逐项打勾', evidence_required: '实测' },
+                    { id: 'promotion_reviewer_response', title: '回复审稿意见并修回', description: '逐条回复审稿意见，标明稿件中的修改位置。', taskType: 'writing', acceptance: '每条意见都有回复和修改位置', evidence_required: '实测' },
+                ]),
         },
     };
 }
+
 const TEMPLATES_DIR = path.resolve(__dirname, '..', 'taskmaster-templates');
 const DEFAULT_PIPELINE_CONFIG = {
     version: '1.0',
@@ -387,6 +283,7 @@ async function ensurePipelineInitialized(projectPath) {
         await fsPromises.writeFile(paths.tasksFile, `${JSON.stringify(initial, null, 2)}\n`, 'utf8');
     }
 
+    await writePipelineGuide(projectPath);
     return paths;
 }
 
@@ -722,7 +619,18 @@ function formatFieldDisplayName(pathName = '') {
     const fieldKey = parts[parts.length - 1] || cleaned;
     const stageKey = parts[1] && STAGE_LABELS[parts[1]] ? STAGE_LABELS[parts[1]] : '';
     const fieldLabel = toTitleCase(fieldKey.replace(/[_-]+/g, ' '));
-    return stageKey ? `${stageKey} ${fieldLabel}` : fieldLabel;
+    return stageKey ? `${stageKey} · ${fieldLabel}` : fieldLabel;
+}
+
+function formatAcceptance(blueprint = {}) {
+    const parts = [];
+    const acceptance = Array.isArray(blueprint.acceptance)
+        ? blueprint.acceptance.map((item) => String(item || '').trim()).filter(Boolean).join('；')
+        : String(blueprint.acceptance || '').trim();
+    if (acceptance) parts.push(`验收标准：${acceptance}`);
+    const evidence = String(blueprint.evidence_required || '').trim();
+    if (evidence) parts.push(`最低证据等级：${evidence}`);
+    return parts.join('\n');
 }
 
 function resolveTaskSkills(stage, taskType, stageConfiguredSkills = [], blueprintSkills = []) {
@@ -739,9 +647,12 @@ function resolveTaskSkills(stage, taskType, stageConfiguredSkills = [], blueprin
 
 function buildTaskNextActionPrompt(task = {}, stageConfig = {}, stage = '', briefData = {}) {
     const lines = [
-        `Task: ${task.title || 'Untitled Task'}`,
-        `Stage: ${STAGE_LABELS[stage] || stage || 'Unknown'}`,
+        `任务：${task.title || 'Untitled Task'}`,
+        `阶段：${STAGE_LABELS[stage] || stage || 'Unknown'}`,
     ];
+    if (task.description) {
+        lines.push(`任务说明：${task.description}`);
+    }
 
     const requiredInputs = dedupeStringList(Array.isArray(task.inputsNeeded) ? task.inputsNeeded : []);
     const missingInputs = [];
@@ -756,12 +667,12 @@ function buildTaskNextActionPrompt(task = {}, stageConfig = {}, stage = '', brie
     });
 
     if (missingInputs.length > 0) {
-        lines.push(`Missing inputs: ${missingInputs.join(', ')}`);
+        lines.push(`缺少的输入：${missingInputs.join(', ')}`);
     }
     if (providedInputs.length === 1) {
-        lines.push(`User inputs: "${providedInputs[0].value}"`);
+        lines.push(`已有输入："${providedInputs[0].value}"`);
     } else if (providedInputs.length > 1) {
-        lines.push('User inputs:');
+        lines.push('已有输入：');
         providedInputs.forEach((entry) => {
             lines.push(`- ${entry.pathName}: "${entry.value}"`);
         });
@@ -769,22 +680,28 @@ function buildTaskNextActionPrompt(task = {}, stageConfig = {}, stage = '', brie
 
     const suggestedSkills = Array.isArray(task.suggestedSkills) ? task.suggestedSkills : [];
     if (suggestedSkills.length > 0) {
-        lines.push(`Suggested skills: ${suggestedSkills.join(', ')}`);
+        lines.push(`建议技能：${suggestedSkills.join(', ')}`);
+    }
+
+    if (task.testStrategy) {
+        lines.push(task.testStrategy);
     }
 
     const qualityGate = Array.isArray(stageConfig.quality_gate) ? stageConfig.quality_gate : [];
-    if (qualityGate.length > 0 && task.taskType === 'analysis') {
-        lines.push(`Quality gate checklist: ${qualityGate.join(' | ')}`);
+    if (qualityGate.length > 0) {
+        lines.push(`阶段质量门禁：${qualityGate.join(' | ')}`);
     }
 
     if (STAGE_PROMPT_HINTS[stage]) {
-        lines.push(`Stage guidance: ${STAGE_PROMPT_HINTS[stage]}`);
+        lines.push(`阶段说明：${STAGE_PROMPT_HINTS[stage]}`);
     }
 
+    lines.push('流水线说明：.pipeline/AGENT_GUIDE.md（项目自身规则优先）。');
+    lines.push('交付时区分实测、推断、未验证、受阻和失败，写明文件、命令和证据。');
     if (providedInputs.length > 0) {
-        lines.push('Please produce a concrete next step plan and execution output. If user inputs are provided, polish and make them concrete, then write updates back to .pipeline/docs/research_brief.json.');
+        lines.push('请先给出具体的执行计划，再完成任务。已有输入需要细化时，把结果写回 .pipeline/docs/research_brief.json。');
     } else {
-        lines.push('Please produce a concrete next step plan and execution output. If key inputs are missing, propose precise placeholders and write updates back to .pipeline/docs/research_brief.json.');
+        lines.push('请先给出具体的执行计划，再完成任务。关键输入缺失时先向作者确认，不要猜测；确认后写回 .pipeline/docs/research_brief.json。');
     }
     return lines.join('\n');
 }
@@ -835,6 +752,7 @@ function instantiatePipelineTasksFromBrief(briefData = {}, numTasks = DEFAULT_MA
                     ...stageRequiredElements,
                 ]),
                 suggestedSkills: resolveTaskSkills(stage, blueprint.taskType || 'implementation', stageSkills, blueprint.recommended_skills),
+                testStrategy: blueprint.testStrategy || formatAcceptance(blueprint),
                 sourceBlueprintId,
                 nextActionPrompt: blueprint.nextActionPrompt || '',
             });
@@ -848,10 +766,10 @@ function instantiatePipelineTasksFromBrief(briefData = {}, numTasks = DEFAULT_MA
             const fieldDisplayName = formatFieldDisplayName(requiredPath);
             const task = normalizeTask({
                 id: generated.length + 1,
-                title: hasValue ? `Refine ${fieldDisplayName}` : `Define ${fieldDisplayName}`,
+                title: hasValue ? `细化：${fieldDisplayName}` : `明确：${fieldDisplayName}`,
                 description: hasValue
-                    ? `The required field "${requiredPath}" exists but may still be vague. Refine it into concrete, testable language.`
-                    : `The required field "${requiredPath}" is missing or unclear. Clarify it before stage completion.`,
+                    ? `必填项 "${requiredPath}" 已有内容，但可能还不够具体，请细化成可检验的表述。`
+                    : `必填项 "${requiredPath}" 缺失或不清楚，进入下一阶段前请和作者确认。`,
                 status: 'pending',
                 priority: hasValue ? 'medium' : 'high',
                 dependencies: [],
@@ -874,8 +792,8 @@ function instantiatePipelineTasksFromBrief(briefData = {}, numTasks = DEFAULT_MA
         if (qualityGate.length > 0) {
             const task = normalizeTask({
                 id: generated.length + 1,
-                title: `Review ${STAGE_LABELS[stage] || stage} quality gate before moving forward`,
-                description: `Complete and verify ${STAGE_LABELS[stage] || stage} quality gate criteria.`,
+                title: `复核「${STAGE_LABELS[stage] || stage}」阶段质量门禁`,
+                description: `逐项核对「${STAGE_LABELS[stage] || stage}」阶段的质量门禁，未通过项列出原因。`,
                 status: 'pending',
                 priority: 'medium',
                 dependencies: [],
@@ -2496,6 +2414,12 @@ router.post('/apply-template/:projectName', async (req, res) => {
             ...(Array.isArray(template.metaFields) ? template.metaFields : []),
             ...Object.values(template.sectionFields || {}).flat(),
         ];
+
+        // Give every template field an empty slot so agents can see which fields the template expects.
+        allFields.forEach((field) => {
+            if (!field?.path || getValueByPath(brief, field.path) !== undefined) return;
+            assignPath(brief, field.path, field.type === 'array' ? [] : '');
+        });
 
         allFields.forEach((field) => {
             const submitted = customizations?.[field.path];

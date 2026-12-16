@@ -1,0 +1,499 @@
+{
+  "id": "transport-review",
+  "name": "交通研究 · 综述",
+  "description": "系统综述、范围综述或研究议程类论文",
+  "domain": "transport-research",
+  "category": "transport-research",
+  "format": "research-brief-json",
+  "fileName": "research_brief.json",
+  "metaFields": [
+    {
+      "key": "title",
+      "label": "论文题目",
+      "path": "meta.title",
+      "placeholder": "可先写暂定题目"
+    },
+    {
+      "key": "lead_author",
+      "label": "第一作者",
+      "path": "meta.lead_author",
+      "placeholder": "可不填"
+    },
+    {
+      "key": "target_venue",
+      "label": "目标期刊",
+      "path": "meta.target_venue",
+      "placeholder": "如 Transportation Science、TR-B、TR-C"
+    }
+  ],
+  "sectionFields": {
+    "survey": [
+      {
+        "key": "literature_scope",
+        "label": "检索范围",
+        "path": "sections.survey.literature_scope",
+        "placeholder": "数据库、检索式、年份范围、纳入与排除标准"
+      },
+      {
+        "key": "key_references",
+        "label": "核心文献",
+        "path": "sections.survey.key_references",
+        "placeholder": "种子文献，每行一篇",
+        "type": "array"
+      },
+      {
+        "key": "synthesis_summary",
+        "label": "文献综述要点",
+        "path": "sections.survey.synthesis_summary",
+        "placeholder": "主流做法、分歧和尚未解决的问题"
+      },
+      {
+        "key": "open_gaps",
+        "label": "研究空白",
+        "path": "sections.survey.open_gaps",
+        "placeholder": "每行一条",
+        "type": "array"
+      }
+    ],
+    "ideation": [
+      {
+        "key": "research_goal",
+        "label": "研究问题与预期贡献",
+        "path": "sections.ideation.research_goal",
+        "placeholder": "综述要回答的问题和面向的读者"
+      },
+      {
+        "key": "problem_framing",
+        "label": "与已有研究的区别",
+        "path": "sections.ideation.problem_framing",
+        "placeholder": "与已有综述的区别"
+      },
+      {
+        "key": "research_questions",
+        "label": "具体研究问题",
+        "path": "sections.ideation.research_questions",
+        "placeholder": "每行一个",
+        "type": "array"
+      },
+      {
+        "key": "study_area",
+        "label": "研究对象或研究区域",
+        "path": "sections.ideation.study_area",
+        "placeholder": "如理想一维走廊、某城市公交网络"
+      },
+      {
+        "key": "data_sources",
+        "label": "数据与参数来源",
+        "path": "sections.ideation.data_sources",
+        "placeholder": "每行一个来源，如 Vuchic (2007) 表 3.1、某市智能卡数据",
+        "type": "array"
+      },
+      {
+        "key": "indicator_system",
+        "label": "评价指标",
+        "path": "sections.ideation.indicator_system",
+        "placeholder": "每行一个，如广义出行时间、运营成本",
+        "type": "array"
+      },
+      {
+        "key": "method_family",
+        "label": "方法类型",
+        "path": "sections.ideation.method_family",
+        "placeholder": "系统综述 / 范围综述 / 文献计量"
+      },
+      {
+        "key": "success_criteria",
+        "label": "完成标准",
+        "path": "sections.ideation.success_criteria",
+        "placeholder": "每行一条，怎样算这项研究做成了",
+        "type": "array"
+      }
+    ],
+    "experiment": [
+      {
+        "key": "hypothesis_or_validation_goal",
+        "label": "要验证的结论",
+        "path": "sections.experiment.hypothesis_or_validation_goal",
+        "placeholder": "计算或分析要说明什么"
+      },
+      {
+        "key": "dataset_or_data_source",
+        "label": "数据与参数口径",
+        "path": "sections.experiment.dataset_or_data_source",
+        "placeholder": "纳入文献清单和编码表的位置"
+      },
+      {
+        "key": "method_or_protocol",
+        "label": "模型与计算流程",
+        "path": "sections.experiment.method_or_protocol",
+        "placeholder": "筛选流程、编码维度和综合方法"
+      },
+      {
+        "key": "benchmarks_or_baselines",
+        "label": "基准与对照",
+        "path": "sections.experiment.benchmarks_or_baselines",
+        "placeholder": "解析解、经典公式、已有研究结果或对照方案"
+      },
+      {
+        "key": "sensitivity_plan",
+        "label": "敏感性分析",
+        "path": "sections.experiment.sensitivity_plan",
+        "placeholder": "改变哪些参数，范围多大"
+      },
+      {
+        "key": "solver_and_compute",
+        "label": "求解器与计算资源",
+        "path": "sections.experiment.solver_and_compute",
+        "placeholder": "Python 包、Gurobi/CPLEX 许可、预计运行时长"
+      },
+      {
+        "key": "evaluation_plan",
+        "label": "结果核对方式",
+        "path": "sections.experiment.evaluation_plan",
+        "placeholder": "编码一致性检查方式、PRISMA 流程图"
+      }
+    ],
+    "publication": [
+      {
+        "key": "paper_outline",
+        "label": "论文提纲",
+        "path": "sections.publication.paper_outline",
+        "placeholder": "各章标题和每章的核心论点"
+      },
+      {
+        "key": "chapter_plan",
+        "label": "逐章写作计划",
+        "path": "sections.publication.chapter_plan",
+        "placeholder": "每行一章：章节、要点、依赖的前文",
+        "type": "array"
+      },
+      {
+        "key": "terminology_list",
+        "label": "术语表位置",
+        "path": "sections.publication.terminology_list",
+        "placeholder": "术语表文件路径，或直接列出关键术语的中英文"
+      },
+      {
+        "key": "figures_tables_plan",
+        "label": "图表计划",
+        "path": "sections.publication.figures_tables_plan",
+        "placeholder": "每张图表要说明什么，数据来自哪里"
+      },
+      {
+        "key": "artifact_plan",
+        "label": "代码与复算材料",
+        "path": "sections.publication.artifact_plan",
+        "placeholder": "代码、数据和运行命令放在哪里"
+      },
+      {
+        "key": "submission_checklist",
+        "label": "投稿检查项",
+        "path": "sections.publication.submission_checklist",
+        "placeholder": "每行一项",
+        "type": "array"
+      }
+    ],
+    "promotion": [
+      {
+        "key": "cover_letter_plan",
+        "label": "投稿信要点",
+        "path": "sections.promotion.cover_letter_plan",
+        "placeholder": "向编辑说明的贡献和适配理由"
+      },
+      {
+        "key": "reviewer_response_plan",
+        "label": "审稿回复计划",
+        "path": "sections.promotion.reviewer_response_plan",
+        "placeholder": "审稿意见文件位置和回复原则"
+      },
+      {
+        "key": "slide_outline",
+        "label": "学术汇报提纲",
+        "path": "sections.promotion.slide_outline",
+        "placeholder": "汇报场合、时长和每页要点"
+      }
+    ]
+  },
+  "pipeline": {
+    "version": "1.1",
+    "mode": "idea",
+    "stages": {
+      "survey": {
+        "required_elements": [
+          "sections.survey.literature_scope"
+        ],
+        "optional_elements": [
+          "sections.survey.key_references",
+          "sections.survey.synthesis_summary",
+          "sections.survey.open_gaps"
+        ],
+        "quality_gate": [
+          "检索式、数据库和纳入排除标准写清楚，可由他人复现",
+          "筛选过程有记录，排除理由可查"
+        ],
+        "task_blueprints": [
+          {
+            "id": "review_search_protocol",
+            "title": "制定检索与筛选方案",
+            "description": "确定数据库、检索式、年份范围和纳入排除标准，写成可复现的检索方案。",
+            "taskType": "exploration",
+            "recommended_skills": [
+              "academic-research-suite",
+              "nature-academic-search"
+            ],
+            "acceptance": "检索方案可由他人复现；记录检索日期和命中数",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "review_screening",
+            "title": "文献筛选",
+            "description": "按纳入排除标准做题目摘要筛选和全文筛选，记录每篇的排除理由。",
+            "taskType": "analysis",
+            "recommended_skills": [
+              "academic-research-suite"
+            ],
+            "acceptance": "筛选记录完整，可生成 PRISMA 流程图的各项计数",
+            "evidence_required": "实测"
+          }
+        ],
+        "recommended_skills": [
+          "academic-research-suite",
+          "nature-academic-search",
+          "nature-literature-pipeline"
+        ]
+      },
+      "ideation": {
+        "required_elements": [
+          "sections.ideation.research_goal",
+          "sections.ideation.problem_framing"
+        ],
+        "optional_elements": [
+          "sections.ideation.research_questions",
+          "sections.ideation.study_area",
+          "sections.ideation.data_sources",
+          "sections.ideation.indicator_system",
+          "sections.ideation.method_family",
+          "sections.ideation.success_criteria"
+        ],
+        "quality_gate": [
+          "综述问题和分类框架明确，与已有综述的区别写清楚",
+          "编码维度能回答综述问题"
+        ],
+        "task_blueprints": [
+          {
+            "id": "review_framework",
+            "title": "确定综述问题与分类框架",
+            "description": "写出综述要回答的问题，设计分类框架和编码维度，对比已有综述。",
+            "taskType": "analysis",
+            "recommended_skills": [
+              "academic-research-suite",
+              "grilling"
+            ],
+            "acceptance": "列出与已有综述的逐项区别；每个编码维度对应一个综述问题",
+            "evidence_required": "实测"
+          }
+        ],
+        "recommended_skills": [
+          "inno-pipeline-planner",
+          "academic-research-suite"
+        ]
+      },
+      "experiment": {
+        "required_elements": [
+          "sections.experiment.method_or_protocol"
+        ],
+        "optional_elements": [
+          "sections.experiment.hypothesis_or_validation_goal",
+          "sections.experiment.dataset_or_data_source",
+          "sections.experiment.benchmarks_or_baselines",
+          "sections.experiment.sensitivity_plan",
+          "sections.experiment.solver_and_compute",
+          "sections.experiment.evaluation_plan"
+        ],
+        "quality_gate": [
+          "编码表完整，抽样复核一致",
+          "综合结论都能追溯到编码表中的具体文献"
+        ],
+        "task_blueprints": [
+          {
+            "id": "review_coding",
+            "title": "文献编码",
+            "description": "按编码维度逐篇提取信息，填入编码表，注明每项信息在原文中的位置。",
+            "taskType": "implementation",
+            "recommended_skills": [
+              "nature-paper-card",
+              "nature-experiment-log"
+            ],
+            "acceptance": "每条编码注明原文位置；抽样复核一致",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "review_synthesis",
+            "title": "综合分析与研究议程",
+            "description": "按分类框架综合编码结果，总结共识、分歧和研究空白，提出研究议程。",
+            "taskType": "analysis",
+            "recommended_skills": [
+              "academic-research-suite",
+              "nature-figure"
+            ],
+            "acceptance": "每条综合结论列出支撑文献；研究议程与空白对应",
+            "evidence_required": "实测"
+          }
+        ],
+        "recommended_skills": [
+          "academic-research-suite",
+          "nature-experiment-log"
+        ]
+      },
+      "publication": {
+        "required_elements": [
+          "sections.publication.paper_outline"
+        ],
+        "optional_elements": [
+          "sections.publication.chapter_plan",
+          "sections.publication.terminology_list",
+          "sections.publication.figures_tables_plan",
+          "sections.publication.artifact_plan",
+          "sections.publication.submission_checklist"
+        ],
+        "quality_gate": [
+          "逐章验收：章节之间论点衔接，术语与术语表一致",
+          "每条引用回原文核对，正文数字与结果文件一致",
+          "论断台账中写进摘要和贡献的论断均有证据位置，正文必需的实验行已收尾",
+          "PRISMA 流程图计数与筛选记录一致"
+        ],
+        "task_blueprints": [
+          {
+            "id": "publication_claim_ledger",
+            "title": "确认一句话贡献，建论断—证据台账",
+            "description": "和作者确认新结论、凭什么成立、对谁有用；按 transport-paper-writing 的 claim-evidence-matrix 建论断台账和实验矩阵，从 templates/word 复制目标期刊的投稿骨架到稿件位置。",
+            "taskType": "writing",
+            "recommended_skills": [
+              "transport-paper-writing"
+            ],
+            "acceptance": "一句话贡献经作者确认；每条拟写进摘要和贡献的论断都有证据位置或标明待补实验；正文必需的实验行状态明确",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "publication_chapter_drafting",
+            "title": "逐章起草或修改论文",
+            "description": "按逐章写作计划和章节合同（section-contracts）写稿：每章附前文摘要和术语表，一章经作者验收后再写下一章。动笔前查写作知识库和近年同类期刊的写法。",
+            "taskType": "writing",
+            "recommended_skills": [
+              "transport-paper-writing",
+              "nature-writing"
+            ],
+            "acceptance": "每章交付时附：本章论点、与前文的衔接、使用的术语；作者验收后才进入下一章",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "publication_language_terms",
+            "title": "英文表达与术语核对",
+            "description": "按目标期刊风格润色英文，核对交通术语和搭配，去掉模板化表达。",
+            "taskType": "writing",
+            "recommended_skills": [
+              "transport-academic-english",
+              "nature-polishing",
+              "humanizer"
+            ],
+            "acceptance": "术语与术语表一致；改动不改变事实、数字和确定程度",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "publication_verification",
+            "title": "引用、数字与图表核对",
+            "description": "逐条核对参考文献信息与原文，核对正文数字与结果文件一致，核对图表编号和引用。",
+            "taskType": "analysis",
+            "recommended_skills": [
+              "nature-ref-verifier",
+              "nature-citation"
+            ],
+            "acceptance": "给出核对清单：已核对、有出入、无法核对三类，各附证据",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "publication_internal_review",
+            "title": "导师或合作者审阅与模拟审稿",
+            "description": "整理导师或合作者批注，逐条拟修改与回复，作者确认后再改正式稿；按 review-and-revision 做五分钟预读、反向大纲和最多两轮模拟审稿。",
+            "taskType": "analysis",
+            "recommended_skills": [
+              "nature-reviewer",
+              "academic-research-suite"
+            ],
+            "acceptance": "每条批注有处理结果；模拟审稿意见区分采纳、不采纳及理由",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "publication_journal_format",
+            "title": "按目标期刊格式定稿",
+            "description": "按目标期刊作者指南调整结构、篇幅、图表、参考文献格式和必需的附加材料。",
+            "taskType": "writing",
+            "recommended_skills": [
+              "transport-paper-writing"
+            ],
+            "acceptance": "对照期刊格式要求逐项核对，注明依据的作者指南版本或查阅日期",
+            "evidence_required": "实测"
+          }
+        ],
+        "recommended_skills": [
+          "transport-paper-writing",
+          "nature-writing",
+          "transport-academic-english"
+        ]
+      },
+      "promotion": {
+        "required_elements": [],
+        "optional_elements": [
+          "sections.promotion.cover_letter_plan",
+          "sections.promotion.reviewer_response_plan",
+          "sections.promotion.slide_outline"
+        ],
+        "quality_gate": [
+          "投稿材料齐全，逐项符合目标期刊作者指南",
+          "每条审稿意见都有回复，回复中的修改都能在稿件里找到"
+        ],
+        "task_blueprints": [
+          {
+            "id": "promotion_submission_package",
+            "title": "准备投稿材料",
+            "description": "按目标期刊作者指南准备 cover letter、声明（利益冲突、数据可用性、生成式 AI 使用等）和投稿系统所需信息。",
+            "taskType": "delivery",
+            "recommended_skills": [
+              "transport-paper-writing",
+              "nature-paper2word"
+            ],
+            "acceptance": "对照 transport-paper-writing 的期刊格式与投稿清单逐项核对，列出未完成项",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "promotion_reviewer_response",
+            "title": "逐条回复审稿意见并修回",
+            "description": "整理审稿意见，逐条拟回复和修改方案，作者确认后再改稿；回复中注明修改位置。",
+            "taskType": "writing",
+            "recommended_skills": [
+              "nature-response",
+              "academic-research-suite"
+            ],
+            "acceptance": "每条意见都有回复和稿件中的修改位置；不同意的意见给出有文献或结果支撑的理由",
+            "evidence_required": "实测"
+          },
+          {
+            "id": "promotion_talk_slides",
+            "title": "制作学术汇报 PPT",
+            "description": "按汇报场合和时长，把论文的问题、方法、核心图和结论改成汇报页面与讲稿。",
+            "taskType": "scripting",
+            "recommended_skills": [
+              "nature-paper2ppt"
+            ],
+            "acceptance": "每页图表来自论文正式图源，页数与时长匹配",
+            "evidence_required": "实测"
+          }
+        ],
+        "recommended_skills": [
+          "nature-response",
+          "academic-research-suite"
+        ]
+      }
+    }
+  }
+}

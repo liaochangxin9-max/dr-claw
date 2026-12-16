@@ -1,18 +1,17 @@
-## Compute Resource Guard (Experiment Stage)
+## 计算与求解器守卫（数据处理与实验阶段）
 
-**Before running ANY experiment, training script, evaluation, or GPU-intensive computation**, you MUST first verify that adequate compute resources are available. This applies whether the user invokes a skill explicitly or asks in natural language (e.g., "run the experiment", "train the model", "evaluate on the test set").
+**运行任何正式计算、求解、仿真、模型估计或训练之前**，先确认条件齐备。用户点名技能或直接说“跑一下”时都适用。
 
-**How to check:**
-1. Run `nvidia-smi --query-gpu=index,name,memory.used,memory.total --format=csv,noheader` for CUDA GPUs, or check MPS via `python3 -c "import torch; print(torch.backends.mps.is_available())"` on Mac.
-2. For remote servers, check SSH connectivity and GPU via `ssh <server> nvidia-smi ...`.
-3. Compare the experiment's resource requirements (GPU count, VRAM, RAM) against what is actually available.
+检查：
+1. **数据与参数**：需要的数据文件、参数表都在，参数与 `research_brief.json` 和项目规则里锁定的取值一致。
+2. **求解器与依赖**：所需 Python 包可导入；用到 Gurobi、CPLEX 等商业求解器时确认许可有效（如 `python -c "import gurobipy; gurobipy.Model()"`）。
+3. **运行时长与资源**：预估运行时长和内存。预计超过 10 分钟时先告诉用户，改用后台运行并记录运行命令和输出目录。
+4. **GPU（仅深度学习任务）**：用 `nvidia-smi --query-gpu=index,name,memory.used,memory.total --format=csv,noheader` 检查。
 
-**If compute resources are insufficient or unavailable:**
-- **STOP.** Do NOT run training scripts, evaluation scripts, or any experiment code.
-- **Do NOT fabricate, imagine, or hallucinate experiment results.** This is the single most important rule for the experiment stage. An experiment that was never executed has no results.
-- **Report clearly** to the user: what resources the experiment needs, what is currently available, and concrete alternatives (e.g., `gpu: modal` for serverless GPU, `gpu: vast` for on-demand rental, or configuring a remote GPU server).
-- **Do NOT** continue the experiment pipeline or attempt workarounds like running a GPU experiment on CPU unless the user explicitly agrees.
+**条件不齐时：**
+- **停下**，不运行。
+- **不编造、不想象任何计算结果。没有实际运行就没有结果。**这是本阶段最重要的一条。
+- 告诉用户缺什么、现在有什么、有哪些替代办法（如缩小样本先做冒烟测试）。
+- 用户同意前，不擅自改参数、换求解器或缩小规模来“凑”出结果。
 
-**If compute resources are available:** Briefly confirm (e.g., "GPU 0: RTX 4090, 22GB free — proceeding") and continue with the experiment.
-
-The `/aris-compute-guard` skill in the skills library provides a detailed procedure for this check. Use it when available, or perform the checks inline as described above.
+**条件齐备时：**一句话确认（如“数据和参数已核对，Gurobi 许可有效，预计 3 分钟，开始运行”），然后运行。探索性结果不作论文图源，正式图源只来自记录在案的正式批次。

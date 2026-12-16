@@ -1,0 +1,50 @@
+%% Transportation Science 正文骨架（只含正文，不含序言）
+%%
+%% 用法：
+%% 1. 从 INFORMS 官方页面下载 Transportation Science 的 LaTeX 模板包：
+%%    https://pubsonline.informs.org/authorportal/manuscript-templates-and-formatting-resources
+%%    （包含 informs4.cls、TRSC 模板 .tex、informs2014.bst、Style-Instructions.pdf）
+%% 2. 打开包里的 TRSC 模板 .tex，序言不要改（INFORMS 说明原文：do not edit the LaTeX preamble）。
+%%    文档类形如 \documentclass[trsc,dblanonrev]{informs4}；dblanonrev 会隐藏作者、致谢，生成匿名稿。
+%% 3. 把下面从 \section{Introduction} 起的内容粘到模板的 \MANUSCRIPTNO 等元数据之后、正文位置。
+%%
+%% 为什么不把 informs4.cls 放进本仓库：INFORMS 模板注明仅供向 INFORMS 期刊投稿使用，
+%% 未见允许再分发的许可，所以只放我们自己写的正文骨架，类文件请从官方下载。
+%%
+%% TS 版式要点（journal-formats.md）：正文不超过 35 页（含参考文献、表、图），附录不超过 15 页；
+%% 摘要不超过 300 词，鼓励结构化（Problem definition / Methodology/results / Implications）；不用脚注。
+
+\section{Introduction}\label{sec:intro}
+% 现实问题与规模 → 既有做法及后果 → 缺口（落在具体假设或后果上）→ 本文做法 → 2–4 条贡献 → 结构段
+% 不用 \footnote；补充说明并入正文括号
+
+\section{Literature Review}\label{sec:lit}
+% 按研究脉络分小节，每节末点出不足并回扣本文；可加多维对比表，本文放末行
+
+\section{Problem Description and Model}\label{sec:model}
+% 系统描述（配概念图）→ 假设（逐条带依据，写明在哪里放松或检验）→ 符号表 → 模型 → 性质
+% 命题直觉留正文，长证明进附录
+
+\section{Solution Method}\label{sec:method}
+% 为何不直接用求解器 → 算法步骤 → 复杂度或收敛性
+
+\section{Numerical Experiments}\label{sec:exp}
+% 每个小节对应论断-证据矩阵的一行
+\subsection{Experimental Setup and Data}
+% 参数来源、算例构造、求解器版本与时限、硬件
+\subsection{Benchmark Comparison}
+\subsection{Case Study}
+\subsection{Sensitivity Analysis}
+\subsection{Managerial Insights}
+
+\section{Conclusions}\label{sec:concl}
+% 回答研究问题；局限对应具体假设；未来研究具体可做
+
+% 致谢用模板自带的 \ACKNOWLEDGMENT{}（匿名稿中会被 dblanonrev 隐藏）；
+% INFORMS 总政策要求生成式 AI 使用情况在致谢中披露（以投稿时官方政策为准）。
+
+% 参考文献：作者-年份，按姓氏字母排序，用模板包里的 informs2014.bst
+% \bibliographystyle{informs2014}
+% \bibliography{references}
+
+% 附录：模板提供 \begin{APPENDICES} ... \end{APPENDICES}；附录计入 15 页上限
