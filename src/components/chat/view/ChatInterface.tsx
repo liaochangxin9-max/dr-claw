@@ -32,8 +32,10 @@ import LazyLoadBoundary from '../../LazyLoadBoundary';
 import lazyWithRetry from '../../../utils/lazyWithRetry';
 import { IS_PLATFORM } from '../../../constants/config';
 import { t3Excerpt } from '../t3Entry';
+import { BINARY_NON_EDITABLE_EXTENSIONS, getFileExtension } from '../utils/fileExtensions';
 
 const CodeEditor = lazyWithRetry(() => import('../../CodeEditor'));
+const ChatContextFilePreview = lazyWithRetry(() => import('./subcomponents/ChatContextFilePreview'));
 const T3Chat = lazyWithRetry(() => import('../t3/T3Chat'));
 const t3Enabled = !IS_PLATFORM && import.meta.env.VITE_DR_CLAW_T3_ENABLED !== '0';
 
@@ -1123,14 +1125,28 @@ function ChatInterface({
                 </div>
               )}
             >
-              <CodeEditor
-                file={editingFile}
-                onClose={handleCloseEditor}
-                projectPath={selectedProject.fullPath || selectedProject.path}
-                selectedProject={selectedProject}
-                onStartWorkspaceQa={onStartWorkspaceQa}
-                displayMode="embedded"
-              />
+              {BINARY_NON_EDITABLE_EXTENSIONS.has(getFileExtension(editingFile.name)) ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-2">
+                  <ChatContextFilePreview
+                    projectName={selectedProject.name}
+                    file={{
+                      name: editingFile.name,
+                      relativePath: editingFile.path,
+                      absolutePath: null,
+                    }}
+                    onClose={handleCloseEditor}
+                  />
+                </div>
+              ) : (
+                <CodeEditor
+                  file={editingFile}
+                  onClose={handleCloseEditor}
+                  projectPath={selectedProject.fullPath || selectedProject.path}
+                  selectedProject={selectedProject}
+                  onStartWorkspaceQa={onStartWorkspaceQa}
+                  displayMode="embedded"
+                />
+              )}
             </Suspense>
           </LazyLoadBoundary>
         )}

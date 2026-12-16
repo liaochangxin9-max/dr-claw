@@ -462,7 +462,14 @@
       "unreadHint": "출력 파일은 검토 대기열에서 열기 전까지 읽지 않음 상태로 유지됩니다.",
       "closePreview": "미리보기 닫기",
       "openFile": "편집기에서 {{name}} 열기",
-      "openInEditor": "편집기에서 열기"
+      "openInEditor": "편집기에서 열기",
+      "download": "다운로드",
+      "officeBanner": "문서 텍스트 및 주석 미리보기입니다. 원본 서식은 다운로드해 확인하세요.",
+      "officeBannerComments": "문서 미리보기(주석 {{count}}개 포함)입니다. 원본 서식은 다운로드해 확인하세요.",
+      "tableView": "표 보기",
+      "rawView": "원본 보기",
+      "tableTruncated": "전체 {{total}}행 중 처음 {{shown}}행만 표시",
+      "binaryUnsupported": "바이너리 파일은 직접 텍스트 미리보기를 지원하지 않습니다. 다운로드해 열어보세요."
     }
   },
   "shell": {

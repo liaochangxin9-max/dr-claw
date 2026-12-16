@@ -5,11 +5,20 @@ import { normalizeLatexDelimiters } from '../../../../utils/latexNormalizer';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { ExternalLink, FileText, X } from 'lucide-react';
+import { Download, ExternalLink, FileText, Table, X } from 'lucide-react';
 
 import { Button } from '../../../ui/button';
 import { api } from '../../../../utils/api';
-import { IMAGE_EXTENSIONS, AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, MARKDOWN_EXTENSIONS, HTML_EXTENSIONS } from '../../utils/fileExtensions';
+import {
+  AUDIO_EXTENSIONS,
+  BINARY_NON_EDITABLE_EXTENSIONS,
+  HTML_EXTENSIONS,
+  IMAGE_EXTENSIONS,
+  MARKDOWN_EXTENSIONS,
+  OFFICE_PREVIEW_EXTENSIONS,
+  TABLE_EXTENSIONS,
+  VIDEO_EXTENSIONS,
+} from '../../utils/fileExtensions';
 
 export interface PreviewFileTarget {
   name: string;
@@ -19,20 +28,87 @@ export interface PreviewFileTarget {
 
 type PreviewFile = PreviewFileTarget | null;
 
-type PreviewKind = 'empty' | 'loading' | 'text' | 'json' | 'markdown' | 'html' | 'pdf' | 'image' | 'audio' | 'video' | 'error';
+type PreviewKind = 'empty' | 'loading' | 'text' | 'json' | 'markdown' | 'html' | 'pdf' | 'image' | 'audio' | 'video' | 'office' | 'table' | 'binary' | 'error';
+
+const MAX_TABLE_ROWS = 250;
+
+export function parseDelimitedTable(text: string, delimiter: ',' | '\t'): { headers: string[]; rows: string[][]; totalRows: number } {
+  const clean = text.replace(/^\uFEFF/, '');
+  const parsedRows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (clean[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"' && cell.length === 0) {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (clean[i + 1] === '\n') i += 1;
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) parsedRows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) parsedRows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim() !== '')) parsedRows.push(row);
+
+  if (parsedRows.length === 0) {
+    return { headers: [], rows: [], totalRows: 0 };
+  }
+  const headers = parsedRows[0];
+  const body = parsedRows.slice(1);
+  return {
+    headers,
+    rows: body.slice(0, MAX_TABLE_ROWS),
+    totalRows: body.length,
+  };
+}
+
+const getFileExt = (file: PreviewFile): string => {
+  if (!file) return '';
+  const name = file.name || file.relativePath || '';
+  return name.includes('.') ? name.split('.').pop()?.toLowerCase() || '' : '';
+};
 
 const getPreviewKind = (file: PreviewFile): PreviewKind => {
   if (!file) {
     return 'empty';
   }
 
-  const name = file.name || file.relativePath || '';
-  const extension = name.includes('.') ? name.split('.').pop()?.toLowerCase() || '' : '';
+  const extension = getFileExt(file);
 
   if (extension === 'pdf') return 'pdf';
+  if (OFFICE_PREVIEW_EXTENSIONS.has(extension)) return 'office';
+  if (TABLE_EXTENSIONS.has(extension)) return 'table';
   if (IMAGE_EXTENSIONS.has(extension)) return 'image';
   if (AUDIO_EXTENSIONS.has(extension)) return 'audio';
   if (VIDEO_EXTENSIONS.has(extension)) return 'video';
+  if (BINARY_NON_EDITABLE_EXTENSIONS.has(extension)) return 'binary';
   if (extension === 'json') return 'json';
   if (MARKDOWN_EXTENSIONS.has(extension) || extension === 'txt') return 'markdown';
   if (HTML_EXTENSIONS.has(extension)) return 'html';
@@ -109,16 +185,48 @@ export default function ChatContextFilePreview({
 }: ChatContextFilePreviewProps) {
   const { t } = useTranslation('chat');
   const [content, setContent] = useState('');
+  const [officeCommentsCount, setOfficeCommentsCount] = useState(0);
+  const [showRawTable, setShowRawTable] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const previewKind = useMemo(() => getPreviewKind(file), [file]);
+  const extension = useMemo(() => getFileExt(file), [file]);
+  const isBinaryNonEditable = BINARY_NON_EDITABLE_EXTENSIONS.has(extension);
+  const parsedTable = useMemo(() => {
+    if (previewKind !== 'table' || !content) return null;
+    return parseDelimitedTable(content, extension === 'tsv' ? '\t' : ',');
+  }, [previewKind, content, extension]);
+
+  const handleDownload = async () => {
+    if (!file || downloading) return;
+    setDownloading(true);
+    try {
+      const targetPath = file.absolutePath || file.relativePath;
+      const blob = await api.getFileContentBlob(projectName, targetPath);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = file.name || 'download';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Download failed.');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     const abortController = new AbortController();
     let objectUrl: string | null = null;
 
     setContent('');
+    setOfficeCommentsCount(0);
+    setShowRawTable(false);
     setLoadError(null);
     setLoading(Boolean(file));
     setBlobUrl((current) => {
@@ -139,6 +247,11 @@ export default function ChatContextFilePreview({
       return undefined;
     }
 
+    if (previewKind === 'binary') {
+      setLoading(false);
+      return undefined;
+    }
+
     const loadPreview = async () => {
       try {
         if (previewKind === 'pdf' || previewKind === 'image' || previewKind === 'audio' || previewKind === 'video') {
@@ -150,6 +263,21 @@ export default function ChatContextFilePreview({
 
           objectUrl = URL.createObjectURL(blob);
           setBlobUrl(objectUrl);
+          return;
+        }
+
+        if (previewKind === 'office') {
+          const response = await api.previewOfficeFile(projectName, file.relativePath, { signal: abortController.signal });
+          if (!response.ok) {
+            const errPayload = await response.json().catch(() => ({}));
+            throw new Error(errPayload?.error || `HTTP ${response.status}`);
+          }
+          const payload = await response.json();
+          if (abortController.signal.aborted) {
+            return;
+          }
+          setContent(typeof payload?.content === 'string' ? payload.content : '');
+          setOfficeCommentsCount(Number(payload?.metadata?.comments || 0));
           return;
         }
 
@@ -224,7 +352,32 @@ export default function ChatContextFilePreview({
           </div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {file && onOpenInEditor && (
+          {file && previewKind === 'table' && !loading && !loadError && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setShowRawTable((prev) => !prev)}
+              className={compact ? 'h-7 px-2 text-xs' : undefined}
+            >
+              <Table className="mr-1.5 h-3.5 w-3.5" />
+              {showRawTable ? t('sessionContext.preview.tableView') : t('sessionContext.preview.rawView')}
+            </Button>
+          )}
+          {file && isBinaryNonEditable && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={downloading}
+              onClick={() => void handleDownload()}
+              className={compact ? 'h-7 px-2 text-xs' : undefined}
+            >
+              <Download className="mr-1.5 h-3.5 w-3.5" />
+              {t('sessionContext.preview.download')}
+            </Button>
+          )}
+          {file && onOpenInEditor && !isBinaryNonEditable && (
             <Button
               type="button"
               size="sm"
@@ -303,6 +456,74 @@ export default function ChatContextFilePreview({
             sandbox=""
             className={`h-full ${previewHeightClass} w-full rounded-lg border border-border/60 bg-white`}
           />
+        </div>
+      )}
+
+      {!loading && !loadError && previewKind === 'office' && (
+        <div className={`${previewHeightClass} flex flex-1 flex-col overflow-hidden bg-background`}>
+          <div className="border-b border-border/60 bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+            {officeCommentsCount > 0
+              ? t('sessionContext.preview.officeBannerComments', { count: officeCommentsCount })
+              : t('sessionContext.preview.officeBanner')}
+          </div>
+          <div className={`flex-1 overflow-auto ${compact ? 'p-3' : 'p-4'}`}>
+            <div className="prose prose-sm max-w-none break-words dark:prose-invert">
+              <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
+                {normalizeLatexDelimiters(content)}
+              </ReactMarkdown>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!loading && !loadError && previewKind === 'table' && !showRawTable && parsedTable && (
+        <div className={`${previewHeightClass} flex flex-1 flex-col overflow-hidden bg-background`}>
+          {parsedTable.totalRows > parsedTable.rows.length && (
+            <div className="border-b border-border/60 bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground">
+              {t('sessionContext.preview.tableTruncated', { shown: parsedTable.rows.length, total: parsedTable.totalRows })}
+            </div>
+          )}
+          <div className="flex-1 overflow-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="sticky top-0 bg-muted/80 backdrop-blur-sm">
+                <tr>
+                  {parsedTable.headers.map((header, idx) => (
+                    <th key={idx} className="border-b border-border px-3 py-2 font-semibold text-foreground whitespace-nowrap">
+                      {header}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {parsedTable.rows.map((r, rIdx) => (
+                  <tr key={rIdx} className="hover:bg-muted/30">
+                    {parsedTable.headers.map((_, cIdx) => (
+                      <td key={cIdx} className="px-3 py-1.5 text-foreground align-top max-w-[320px] break-words">
+                        {r[cIdx] ?? ''}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {!loading && !loadError && previewKind === 'table' && showRawTable && (
+        <pre className={`${previewHeightClass} flex-1 overflow-auto whitespace-pre-wrap break-words bg-background ${compact ? 'p-3 text-xs' : 'p-4 text-xs'} leading-6 text-foreground`}>
+          {content}
+        </pre>
+      )}
+
+      {!loading && !loadError && previewKind === 'binary' && (
+        <div className={`flex ${emptyHeightClass} flex-1 flex-col items-center justify-center gap-3 px-4 text-center text-sm text-muted-foreground`}>
+          <FileText className="h-7 w-7 opacity-60" />
+          <p className="max-w-md">{t('sessionContext.preview.binaryUnsupported')}</p>
+          <Button type="button" size="sm" variant="outline" disabled={downloading} onClick={() => void handleDownload()}>
+            <Download className="mr-1.5 h-3.5 w-3.5" />
+            {t('sessionContext.preview.download')}
+          </Button>
         </div>
       )}
 

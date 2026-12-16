@@ -205,6 +205,8 @@ export const api = {
     }),
   readFile: (projectName, filePath, options = {}) =>
     authenticatedFetch(`/api/projects/${projectName}/file?filePath=${encodeURIComponent(filePath)}`, options),
+  previewOfficeFile: (projectName, filePath, options = {}) =>
+    authenticatedFetch(`/api/projects/${projectName}/file-preview?filePath=${encodeURIComponent(filePath)}`, options),
   resolveSkill: (skillName, workingDir) =>
     authenticatedFetch(`/api/skills/resolve?name=${encodeURIComponent(skillName)}&workingDir=${encodeURIComponent(workingDir || '')}`),
   /** Fetch binary file content (e.g. PDF) as Blob. absolutePath must be the full filesystem path. */
