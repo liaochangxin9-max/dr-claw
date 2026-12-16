@@ -7,7 +7,8 @@ import type { T3ChatSummary } from '../../chat/t3/types';
 import { sessionTime } from './projectSummary';
 import { stripInternalContextPrefix } from '../../../utils/sessionFormatting';
 
-export type OutputFile = { name: string; path: string; relativePath: string; modified?: number };
+export type OutputCategory = 'manuscript' | 'literature' | 'figure' | 'code' | 'doc';
+export type OutputFile = { name: string; path: string; relativePath: string; modified?: number; category?: OutputCategory };
 type FileNode = { name: string; path: string; type: string; children?: FileNode[]; modified?: string | number };
 
 export type OverviewSessionItem =
@@ -25,10 +26,53 @@ export type OverviewData = {
 };
 
 const STAGE_OUTPUT_RE = /^(Survey|Research|Ideation|Experiment|Publication|Promotion|Presentation)\//;
-const EXCLUDED_DIRS_RE = /(^|\/)(node_modules|\.git|__pycache__|datasets|\.venv|venv|dist|build|\.next|\.cache|\.runtime|\.pipeline|\.claude|\.codex|\.cursor|\.t3|\.agents|\.gemini|\.codegraph|\.githooks|\.handoffs)\//i;
+const EXCLUDED_DIRS_RE = /(^|\/)(\.[^/]+|node_modules|__pycache__|datasets|venv|dist|build)\//i;
 const WORKSPACE_OUTPUT_EXT_RE = /\.(pdf|docx?|pptx?|tex|md|csv|tsv|xlsx?|png|jpe?g|svg|py|ipynb|r|bib)$/i;
+const LITERATURE_PATH_RE = /(^|\/)[^/]*(文献|精读|literature|survey|reference|references|reading)[^/]*\//i;
+const MANUSCRIPT_PATH_RE = /(^|\/)[^/]*(论文|当前稿|英文稿|中文定稿|修订稿|批注|汇报|manuscript|publication|presentation|slides|paper)[^/]*\//i;
+const BOILERPLATE_MD_RE = /(^|\/)(规则|rules?|docs?)\/|^(agents|claude|readme|本地导航)/i;
 const GOAL_FALLBACK_CANDIDATES = ['readme.md', 'agents.md', 'claude.md'];
 const t3Enabled = !IS_PLATFORM && import.meta.env.VITE_DR_CLAW_T3_ENABLED !== '0';
+
+export function classifyOutputCategory(relativePath: string): OutputCategory {
+  const rel = (relativePath || '').replace(/\\/g, '/');
+  const ext = (rel.includes('.') ? rel.split('.').pop()?.toLowerCase() : '') || '';
+
+  if (ext === 'docx' || ext === 'doc' || ext === 'tex' || ext === 'pptx' || ext === 'ppt') {
+    return 'manuscript';
+  }
+  if (ext === 'pdf') {
+    return LITERATURE_PATH_RE.test(rel) ? 'literature' : 'manuscript';
+  }
+  if (ext === 'bib') {
+    return 'literature';
+  }
+  if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'svg' || ext === 'csv' || ext === 'tsv' || ext === 'xlsx' || ext === 'xls') {
+    return 'figure';
+  }
+  if (ext === 'py' || ext === 'ipynb' || ext === 'r') {
+    return 'code';
+  }
+  if (ext === 'md' && LITERATURE_PATH_RE.test(rel)) {
+    return 'literature';
+  }
+  return 'doc';
+}
+
+function outputPriorityTier(file: OutputFile): number {
+  const rel = file.relativePath;
+  const cat = file.category ?? classifyOutputCategory(rel);
+  if (cat === 'manuscript') {
+    if (/(当前稿|英文稿|中文定稿|修订稿|Publication\/)/i.test(rel)) return 0;
+    return 1;
+  }
+  if (cat === 'figure') return 2;
+  if (cat === 'literature') return 2;
+  if (cat === 'code') return 3;
+  if (BOILERPLATE_MD_RE.test(rel)) return 5;
+  if (MANUSCRIPT_PATH_RE.test(rel)) return 3;
+  return 4;
+}
 
 export function flattenFiles(nodes: FileNode[], root: string): OutputFile[] {
   const prefix = root.replace(/\\/g, '/').replace(/\/$/, '') + '/';
@@ -45,22 +89,32 @@ function sortByModifiedDesc(list: OutputFile[]): OutputFile[] {
   return [...list].sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || a.relativePath.localeCompare(b.relativePath));
 }
 
+function sortWorkspaceOutputs(list: OutputFile[]): OutputFile[] {
+  return [...list].sort((a, b) => {
+    const tierDiff = outputPriorityTier(a) - outputPriorityTier(b);
+    if (tierDiff !== 0) return tierDiff;
+    return (b.modified ?? 0) - (a.modified ?? 0) || a.relativePath.localeCompare(b.relativePath);
+  });
+}
+
 export function selectOutputFiles(allFiles: OutputFile[]): { files: OutputFile[]; filesSource: 'stage' | 'workspace' } {
-  const stageFiles = allFiles.filter(
-    file => STAGE_OUTPUT_RE.test(file.relativePath) && !EXCLUDED_DIRS_RE.test(file.relativePath),
-  );
+  const stageFiles = allFiles
+    .filter(file => STAGE_OUTPUT_RE.test(file.relativePath) && !EXCLUDED_DIRS_RE.test(file.relativePath))
+    .map(file => ({ ...file, category: classifyOutputCategory(file.relativePath) }));
   if (stageFiles.length > 0) {
     return { files: sortByModifiedDesc(stageFiles), filesSource: 'stage' };
   }
 
-  const workspaceFiles = allFiles.filter(file => {
-    if (EXCLUDED_DIRS_RE.test(file.relativePath)) return false;
-    const base = file.relativePath.split('/').pop() || file.name;
-    if (base.startsWith('.') || base.startsWith('~$') || /^~WRL/i.test(base)) return false;
-    return WORKSPACE_OUTPUT_EXT_RE.test(base);
-  });
+  const workspaceFiles = allFiles
+    .filter(file => {
+      if (EXCLUDED_DIRS_RE.test(file.relativePath)) return false;
+      const base = file.relativePath.split('/').pop() || file.name;
+      if (base.startsWith('.') || base.startsWith('~$') || /^~WRL/i.test(base)) return false;
+      return WORKSPACE_OUTPUT_EXT_RE.test(base);
+    })
+    .map(file => ({ ...file, category: classifyOutputCategory(file.relativePath) }));
   return {
-    files: sortByModifiedDesc(workspaceFiles),
+    files: sortWorkspaceOutputs(workspaceFiles),
     filesSource: workspaceFiles.length > 0 ? 'workspace' : 'stage',
   };
 }

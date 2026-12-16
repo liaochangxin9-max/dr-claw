@@ -160,6 +160,20 @@ function classifyArtifact(name, relativePath) {
     return { stage: 'Paper Writing', icon: PenTool, color: 'purple' };
   }
 
+  // ---- Workspace fallback for existing non-pipeline research folders ----
+  if (/(^|\/)[^/]*(文献|精读|literature|reference|references|reading)[^/]*\//i.test(rp)) {
+    return { stage: 'Literature Survey', icon: BookOpen, color: 'sky' };
+  }
+  if (/(^|\/)[^/]*(汇报|presentation|slides)[^/]*\//i.test(rp) || /\.pptx?$/i.test(name || '')) {
+    return { stage: 'Slide Generation', icon: FileText, color: 'pink' };
+  }
+  if (/(^|\/)[^/]*(论文|当前稿|英文稿|中文定稿|修订稿|批注|manuscript|draft)[^/]*\//i.test(rp) || /\.(docx?|tex)$/i.test(name || '')) {
+    return { stage: 'Paper Writing', icon: PenTool, color: 'purple' };
+  }
+  if (/(^|\/)[^/]*(实验|experiment|仿真|simulation|code|代码)[^/]*\//i.test(rp)) {
+    return { stage: 'Experiment Analysis', icon: Beaker, color: 'teal' };
+  }
+
   // ---- Filename-based fallback (legacy cache/ layout) ----
   if (relativePath?.includes('/tools/') || name === 'load_instance.json')
     return { stage: 'Data Loading', icon: FolderOpen, color: 'blue' };
@@ -516,9 +530,10 @@ const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'm4a']);
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v']);
 const MARKDOWN_EXTENSIONS = new Set(['md', 'markdown', 'mdx']);
 const HTML_EXTENSIONS = new Set(['html', 'htm']);
+const OFFICE_PREVIEW_EXTENSIONS = new Set(['docx', 'pptx', 'xlsx']);
 const UNSUPPORTED_BINARY_EXTENSIONS = new Set([
   'zip', 'gz', 'tar', 'tgz', '7z', 'rar',
-  'ppt', 'pptx', 'doc', 'docx', 'xls', 'xlsx',
+  'ppt', 'doc', 'xls',
   'bin', 'npy', 'npz', 'pkl', 'pt', 'pth', 'ckpt', 'onnx',
 ]);
 
@@ -527,6 +542,7 @@ function getArtifactPreviewKind(file) {
   const extension = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
 
   if (extension === 'pdf') return 'pdf';
+  if (OFFICE_PREVIEW_EXTENSIONS.has(extension)) return 'office';
   if (IMAGE_EXTENSIONS.has(extension)) return 'image';
   if (AUDIO_EXTENSIONS.has(extension)) return 'audio';
   if (VIDEO_EXTENSIONS.has(extension)) return 'video';
@@ -1988,7 +2004,7 @@ function FileViewer({ projectName, file, onClose }) {
   const [viewMode, setViewMode] = useState('preview');
   const [showExpandedPreview, setShowExpandedPreview] = useState(false);
   const previewKind = useMemo(() => getArtifactPreviewKind(file), [file]);
-  const isPreviewRenderable = previewKind === 'markdown' || previewKind === 'html' || previewKind === 'json';
+  const isPreviewRenderable = previewKind === 'markdown' || previewKind === 'office' || previewKind === 'html' || previewKind === 'json';
   const isTextEditable = previewKind === 'text' || previewKind === 'markdown' || previewKind === 'html' || previewKind === 'json';
   const supportsBlobPreview = previewKind === 'pdf' || previewKind === 'image' || previewKind === 'audio' || previewKind === 'video';
   const canExpandPreview = previewKind !== 'unsupported';
@@ -1998,7 +2014,7 @@ function FileViewer({ projectName, file, onClose }) {
       ? '32rem'
       : previewKind === 'image'
         ? '30rem'
-        : previewKind === 'markdown' || previewKind === 'html' || previewKind === 'json'
+        : previewKind === 'markdown' || previewKind === 'office' || previewKind === 'html' || previewKind === 'json'
           ? '48rem'
           : '28rem';
 
@@ -2055,6 +2071,17 @@ function FileViewer({ projectName, file, onClose }) {
         }
 
         if (previewKind === 'unsupported') {
+          return;
+        }
+
+        if (previewKind === 'office') {
+          const response = await api.previewOfficeFile(projectName, file.relativePath);
+          if (!response?.ok) {
+            throw new Error(`Failed to load preview: ${response?.status || 'unknown error'}`);
+          }
+          const data = await response.json();
+          if (cancelled) return;
+          setContent(typeof data?.content === 'string' ? data.content : '');
           return;
         }
 
@@ -2191,7 +2218,7 @@ function FileViewer({ projectName, file, onClose }) {
       );
     }
 
-    if (previewKind === 'markdown' && viewMode === 'preview') {
+    if ((previewKind === 'markdown' || previewKind === 'office') && viewMode === 'preview') {
       return (
         <div className="flex-1 min-h-0 overflow-auto bg-muted/10 p-4">
           <div className={`prose max-w-none rounded-lg border border-border/60 bg-background  dark:prose-invert ${expanded ? 'prose-base p-8' : 'prose-sm p-6'}`}>
@@ -2585,7 +2612,7 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
         setConfig(conf);
       }
 
-      const logFiles = collectFiles(tree, projectRoot, (rel) => {
+      let logFiles = collectFiles(tree, projectRoot, (rel) => {
         if (/^(Survey|Research)\//.test(rel)) return true;
         // Promotion: collect all files under Promotion/ and legacy Presentation/.
         if (/^(Promotion|Presentation)\//.test(rel)) return true;
@@ -2600,6 +2627,15 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
         if (/(?:^|\/)cache\//.test(rel)) return true;
         return false;
       });
+      if (logFiles.length === 0) {
+        logFiles = collectFiles(tree, projectRoot, (rel) => {
+          if (/(^|\/)(\.[^/]+|node_modules|__pycache__|venv|dist|build|datasets)\//i.test(rel)) return false;
+          if (/^(规则|rules?)\//i.test(rel)) return false;
+          const base = rel.split('/').pop() || '';
+          if (base.startsWith('.') || base.startsWith('~$') || /^~WRL/i.test(base)) return false;
+          return /\.(pdf|docx?|pptx?|tex|md|csv|tsv|xlsx?|png|svg|bib)$/i.test(base);
+        }).slice(0, 80);
+      }
       // Exclude research_brief.json and tasks.json from user-visible artifacts
       setArtifacts(sortArtifactsByStageAndPath(
         logFiles.filter((f) => !HIDDEN_FILENAMES.has(f.name))
@@ -2804,38 +2840,50 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
                 <div className={`grid ${compact ? 'mt-3 grid-cols-2 gap-2' : 'mt-4 grid-cols-2 gap-4 border-y border-border py-2 xl:grid-cols-4'}`}>
                   <ResearchMetricCard
                     icon={ListChecks}
-                    label="Tasks"
+                    label={t('researchLabUI.tasks')}
                     value={taskSummary.total}
-                    detail={taskSummary.total > 0 ? `${taskSummary.progress}% complete` : 'No pipeline tasks yet'}
+                    detail={
+                      taskSummary.total > 0
+                        ? t('researchLabUI.percentComplete', { percent: taskSummary.progress })
+                        : t('researchLabUI.noPipelineTasks')
+                    }
                     accentClass="border-cyan-200/80 bg-cyan-100/80 text-cyan-700 dark:border-cyan-900/60 dark:bg-cyan-950/40 dark:text-cyan-200"
                     compact={compact}
                   />
                   <ResearchMetricCard
                     icon={Target}
-                    label="Completed"
+                    label={t('researchLabUI.done')}
                     value={taskSummary.done}
-                    detail={taskSummary.inProgress > 0 ? `${taskSummary.inProgress} active now` : `${taskSummary.pending} pending`}
+                    detail={
+                      taskSummary.inProgress > 0
+                        ? t('researchLabUI.activeCount', { count: taskSummary.inProgress })
+                        : t('researchLabUI.pendingCount', { count: taskSummary.pending })
+                    }
                     accentClass="border-emerald-200/80 bg-emerald-100/80 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200"
                     compact={compact}
                   />
                   <ResearchMetricCard
                     icon={Beaker}
-                    label="Artifacts"
+                    label={t('researchLabUI.artifacts')}
                     value={artifacts.length}
-                    detail={artifacts.length > 0 ? `${liveStageCount} pipeline stages populated` : 'No outputs yet'}
+                    detail={
+                      artifacts.length > 0
+                        ? t('researchLabUI.stagesPopulated', { count: liveStageCount })
+                        : t('researchLabUI.noOutputsYet')
+                    }
                     accentClass="border-blue-200/80 bg-blue-100/80 text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200"
                     compact={compact}
                   />
                   <ResearchMetricCard
                     icon={BookOpen}
-                    label="Sources"
+                    label={t('researchLabUI.sources')}
                     value={sourcePapers.length}
                     detail={
                       sourcePapers.length > 0
                         ? sourcePaperOrigin === 'brief'
-                          ? 'Loaded from research brief'
-                          : 'Loaded from instance metadata'
-                        : 'No papers attached yet'
+                          ? t('researchLabUI.loadedFromBrief')
+                          : t('researchLabUI.loadedFromInstance')
+                        : t('researchLabUI.noPapersAttached')
                     }
                     accentClass="border-amber-200/80 bg-amber-100/80 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
                     compact={compact}

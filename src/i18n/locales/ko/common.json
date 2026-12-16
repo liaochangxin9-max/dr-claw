@@ -140,7 +140,7 @@
       "loadFailed": "이 프로젝트의 지식 베이스를 불러오지 못했습니다."
     },
     "empty": {
-      "noSurveyFiles": "아직 Survey/ 또는 Research/ 아래에 지식 파일이 없습니다.",
+      "noSurveyFiles": "Survey/, Research/ 또는 문헌 폴더에서 파일을 찾지 못했습니다. 아래 문헌 라이브러리에서 Zotero 동기화나 .bib 업로드를 사용할 수 있습니다.",
       "noSectionFiles": "현재 필터와 일치하는 {{section}} 파일이 없습니다.",
       "noTasks": "작업이 아직 없습니다.",
       "noSelection": "파일 또는 작업을 선택하면 여기에서 미리볼 수 있습니다.",
@@ -492,6 +492,16 @@
     "noSessions": "아직 대화가 없습니다. 연구를 시작하세요.",
     "outputs": "연구 결과물",
     "workspaceOutputs": "작업 공간 파일",
+    "outputCategories": {
+      "all": "전체",
+      "manuscript": "원고 및 발표",
+      "literature": "문헌 및 노트",
+      "figure": "그림 및 데이터",
+      "code": "코드",
+      "doc": "문서"
+    },
+    "showMoreOutputs": "더 보기 (+{{count}})",
+    "showLessOutputs": "접기",
     "noOutputs": "연구 결과물이 없습니다. 생성된 파일이 여기에 표시됩니다.",
     "loadError": "이 섹션을 불러올 수 없습니다.",
     "tools": "도구",
@@ -862,6 +872,16 @@
   "researchLabUI": {
     "tasks": "작업",
     "artifacts": "산출물",
+    "sources": "참고 문헌",
+    "percentComplete": "{{percent}}% 완료",
+    "noPipelineTasks": "아직 파이프라인 작업이 없습니다",
+    "activeCount": "{{count}}개 진행 중",
+    "pendingCount": "{{count}}개 대기 중",
+    "stagesPopulated": "{{count}}개 연구 단계 활성화",
+    "noOutputsYet": "아직 결과물이 없습니다",
+    "loadedFromBrief": "연구 브리프에서 불러옴",
+    "loadedFromInstance": "인스턴스 메타데이터에서 불러옴",
+    "noPapersAttached": "연결된 논문이 아직 없습니다",
     "overview": "연구 개요",
     "overviewHint": "이 작업 공간의 연구 개요, 범위 및 메타데이터",
     "title": "연구 제목",
