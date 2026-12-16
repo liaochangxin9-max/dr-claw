@@ -300,7 +300,9 @@ function TaskPreview({ task }: { task: SurveyTask }) {
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <Badge variant="outline">{t('surveyPage.preview.surveyTask')}</Badge>
-          <Badge variant="secondary">{task.status || 'pending'}</Badge>
+          <Badge variant="secondary">
+            {t(`researchLabTaskBoard.states.${task.status || 'pending'}`, { defaultValue: task.status || 'pending' })}
+          </Badge>
         </div>
       </div>
       <div className="space-y-4 p-5">

@@ -8,6 +8,7 @@ import { projectSummary } from '../utils/projectSummary';
 import {
   loadOverview,
   mergeOverviewSessions,
+  type OutputCategory,
   type OverviewData,
   type OverviewSessionItem,
   type OutputFile,
@@ -35,12 +36,14 @@ export default function ProjectOverview({ project, processingSessions, onContinu
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [showDetails, setShowDetails] = useState(false);
+  const [outputFilter, setOutputFilter] = useState<'all' | OutputCategory>('all');
+  const [showAllOutputs, setShowAllOutputs] = useState(false);
   const [file, setFile] = useState<OutputFile | null>(null);
   const [editingFile, setEditingFile] = useState<OutputFile | null>(null);
   const fileTrigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setData(null); setFile(null); setEditingFile(null); setShowDetails(false); setLoading(true);
+    setData(null); setFile(null); setEditingFile(null); setShowDetails(false); setOutputFilter('all'); setShowAllOutputs(false); setLoading(true);
     loadOverview(project).then(result => { if (!cancelled) { setData(result); setLoading(false); } });
     return () => { cancelled = true; };
   }, [project.name, project.fullPath, refresh]);
@@ -68,6 +71,27 @@ export default function ProjectOverview({ project, processingSessions, onContinu
     }
     onContinue(item.session);
   };
+  const allOutputs = data?.files ?? [];
+  const filteredOutputs = useMemo(
+    () => (outputFilter === 'all' ? allOutputs : allOutputs.filter(item => item.category === outputFilter)),
+    [allOutputs, outputFilter],
+  );
+  const visibleOutputs = showAllOutputs ? filteredOutputs.slice(0, 24) : filteredOutputs.slice(0, 6);
+  const outputTabs: Array<{ id: 'all' | OutputCategory; label: string; count: number }> = useMemo(() => {
+    const counts: Record<OutputCategory, number> = { manuscript: 0, literature: 0, figure: 0, code: 0, doc: 0 };
+    allOutputs.forEach(item => {
+      if (item.category) counts[item.category] += 1;
+    });
+    const tabs: Array<{ id: 'all' | OutputCategory; label: string; count: number }> = [
+      { id: 'all', label: t('workbench.outputCategories.all'), count: allOutputs.length },
+    ];
+    (['manuscript', 'literature', 'figure', 'code', 'doc'] as OutputCategory[]).forEach(cat => {
+      if (counts[cat] > 0) {
+        tabs.push({ id: cat, label: t(`workbench.outputCategories.${cat}`), count: counts[cat] });
+      }
+    });
+    return tabs;
+  }, [allOutputs, t]);
   const closeFile = () => { setFile(null); setEditingFile(null); requestAnimationFrame(() => fileTrigger.current?.focus()); };
   const sectionError = (key: string) => data?.errors.includes(key) ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{t('workbench.loadError')} <button className="underline" onClick={() => setRefresh(n => n + 1)}>{t('buttons.retry')}</button></p> : null;
   return (
@@ -145,16 +169,43 @@ export default function ProjectOverview({ project, processingSessions, onContinu
                 </span>
               )}
             </div>
-            <span className="text-xs tabular-nums text-muted-foreground">{data?.files.length ?? '—'}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{filteredOutputs.length || (data ? 0 : '—')}</span>
           </div>
+          {!loading && allOutputs.length > 0 && outputTabs.length > 2 && (
+            <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label={t('workbench.outputs')}>
+              {outputTabs.map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={outputFilter === tab.id}
+                  onClick={() => { setOutputFilter(tab.id); setShowAllOutputs(false); }}
+                  className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                    outputFilter === tab.id
+                      ? 'border-foreground bg-foreground text-background font-medium'
+                      : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  {tab.label} <span className="tabular-nums opacity-75">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {sectionError('files')}
           <div className="mt-2 divide-y divide-border">
-            {data?.files.slice(0, 6).map(output => <button key={output.path} onClick={event => { fileTrigger.current = event.currentTarget; setFile(output); }} className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {visibleOutputs.map(output => <button key={output.path} onClick={event => { fileTrigger.current = event.currentTarget; setFile(output); }} className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <FileText className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-sm" title={output.relativePath}>{output.relativePath}</span>{output.modified && <span className="text-xs text-muted-foreground">{formatTimeAgo(new Date(output.modified).toISOString(), new Date(), t)}</span>}<ArrowRight className="h-4 w-4 shrink-0" />
             </button>)}
-            {!loading && !data?.errors.includes('files') && !data?.files.length && <p className="py-3 text-sm text-muted-foreground">{t('workbench.noOutputs')}</p>}
+            {!loading && !data?.errors.includes('files') && !filteredOutputs.length && <p className="py-3 text-sm text-muted-foreground">{t('workbench.noOutputs')}</p>}
           </div>
-          {(data?.files.length ?? 0) > 6 && <Button variant="ghost" className="mt-2" onClick={() => setShowDetails(true)}>{t('workbench.researchDetails')}</Button>}
+          {filteredOutputs.length > 6 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setShowAllOutputs(prev => !prev)}>
+                {showAllOutputs ? t('workbench.showLessOutputs') : t('workbench.showMoreOutputs', { count: Math.min(filteredOutputs.length, 24) - 6 })}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setShowDetails(true)}>{t('workbench.researchDetails')}</Button>
+            </div>
+          )}
         </section>
         {showDetails && <section id="research-details" className="min-h-96 border-t border-border"><Suspense fallback={<p role="status">{t('mainContent.loading')}</p>}><ResearchLab selectedProject={project} onNavigateToChat={() => openSessionItem(latestItem)} onFileOpen={undefined} onStartTask={(prompt: string, task: { title?: string; stage?: string }) => onPrepareTask(prompt || t('workbench.taskDraft', { title: task?.title || '' }), task?.stage)} /></Suspense></section>}
         {file && <WorkbenchDialog title={file.name} size="wide" onClose={closeFile}><Suspense fallback={<p role="status">{t('mainContent.loading')}</p>}><FilePreview embedded projectName={project.name} file={{ name: file.name, relativePath: file.relativePath, absolutePath: file.path }} onOpenInEditor={() => { setEditingFile(file); setFile(null); }} /></Suspense></WorkbenchDialog>}

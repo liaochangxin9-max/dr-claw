@@ -60,14 +60,16 @@ describe('research file evidence', () => {
     expect(result.files.map(f => f.relativePath)).toEqual(['Publication/paper.tex']);
   });
 
-  it('falls back to workspace research files for existing non-pipeline projects', () => {
+  it('falls back to workspace research files for existing non-pipeline projects and prioritizes deliverables', () => {
     const result = selectOutputFiles([
-      { name: 'manuscript.docx', path: '/w/manuscript.docx', relativePath: 'manuscript.docx', modified: 200 },
-      { name: '~$manuscript.docx', path: '/w/~$manuscript.docx', relativePath: '~$manuscript.docx', modified: 950 },
+      { name: 'manuscript.docx', path: '/w/03_论文版本/当前稿/manuscript.docx', relativePath: '03_论文版本/当前稿/manuscript.docx', modified: 200 },
+      { name: '~$manuscript.docx', path: '/w/03_论文版本/当前稿/~$manuscript.docx', relativePath: '03_论文版本/当前稿/~$manuscript.docx', modified: 950 },
       { name: 'slides.pptx', path: '/w/04_学术汇报/slides.pptx', relativePath: '04_学术汇报/slides.pptx', modified: 350 },
       { name: 'fig1.png', path: '/w/figures/fig1.png', relativePath: 'figures/fig1.png', modified: 400 },
       { name: 'sim.py', path: '/w/code/sim.py', relativePath: 'code/sim.py', modified: 300 },
       { name: 'refs.bib', path: '/w/refs.bib', relativePath: 'refs.bib', modified: 100 },
+      { name: 'rule.md', path: '/w/规则/结果分析.md', relativePath: '规则/结果分析.md', modified: 999 },
+      { name: 'README.md', path: '/w/01_实验/.pytest_cache/README.md', relativePath: '01_实验/.pytest_cache/README.md', modified: 999 },
       { name: 'debug.log', path: '/w/debug.log', relativePath: 'debug.log', modified: 900 },
       { name: '.env.md', path: '/w/.env.md', relativePath: '.env.md', modified: 900 },
       { name: 'skill.md', path: '/w/.agents/skills/skill.md', relativePath: '.agents/skills/skill.md', modified: 900 },
@@ -76,11 +78,12 @@ describe('research file evidence', () => {
     ]);
     expect(result.filesSource).toBe('workspace');
     expect(result.files.map(f => f.relativePath)).toEqual([
-      'figures/fig1.png',
+      '03_论文版本/当前稿/manuscript.docx',
       '04_学术汇报/slides.pptx',
-      'code/sim.py',
-      'manuscript.docx',
+      'figures/fig1.png',
       'refs.bib',
+      'code/sim.py',
+      '规则/结果分析.md',
     ]);
   });
 

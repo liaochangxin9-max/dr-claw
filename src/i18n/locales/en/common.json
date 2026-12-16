@@ -140,7 +140,7 @@
       "loadFailed": "Failed to load knowledge base for this project."
     },
     "empty": {
-      "noSurveyFiles": "No knowledge files found under Survey/ or Research/ yet.",
+      "noSurveyFiles": "No literature files found under Survey/, Research/, or workspace literature folders. Expand References below to import .bib or sync Zotero.",
       "noSectionFiles": "No {{section}} files match the current filter.",
       "noTasks": "No tasks available yet.",
       "noSelection": "Select a file or task to preview it here.",
@@ -492,6 +492,16 @@
     "noSessions": "No conversations yet. Start research to begin.",
     "outputs": "Research outputs",
     "workspaceOutputs": "Workspace files",
+    "outputCategories": {
+      "all": "All",
+      "manuscript": "Manuscripts & Slides",
+      "literature": "Literature & Notes",
+      "figure": "Figures & Data",
+      "code": "Code",
+      "doc": "Docs"
+    },
+    "showMoreOutputs": "Show more (+{{count}})",
+    "showLessOutputs": "Show fewer",
     "noOutputs": "No research outputs found yet. Generated files will appear here.",
     "loadError": "Could not load this section.",
     "tools": "Tools",
@@ -867,8 +877,18 @@
     "loadFailed": "Failed to read local metrics. Refresh to try again."
   },
   "researchLabUI": {
-    "tasks": "tasks",
-    "artifacts": "artifacts",
+    "tasks": "Tasks",
+    "artifacts": "Artifacts",
+    "sources": "Sources",
+    "percentComplete": "{{percent}}% complete",
+    "noPipelineTasks": "No pipeline tasks yet",
+    "activeCount": "{{count}} active now",
+    "pendingCount": "{{count}} pending",
+    "stagesPopulated": "{{count}} stages populated",
+    "noOutputsYet": "No outputs yet",
+    "loadedFromBrief": "Loaded from research brief",
+    "loadedFromInstance": "Loaded from instance metadata",
+    "noPapersAttached": "No papers attached yet",
     "overview": "Research Overview",
     "overviewHint": "Brief, scope, and instance metadata for this workspace",
     "title": "Research Title",

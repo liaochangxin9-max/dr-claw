@@ -140,7 +140,7 @@
       "loadFailed": "加载该项目的知识库数据失败。"
     },
     "empty": {
-      "noSurveyFiles": "当前还没有在 Survey/ 或 Research/ 下发现知识文件。",
+      "noSurveyFiles": "未在 Survey/、Research/ 或文献精读目录中发现文件。可在下方「文献库」同步 Zotero 或导入 .bib，或在对话中生成综述与图谱。",
       "noSectionFiles": "当前筛选条件下没有 {{section}} 文件。",
       "noTasks": "当前还没有任务。",
       "noSelection": "选择文件或任务后，可在此查看详情。",
@@ -492,6 +492,16 @@
     "noSessions": "暂无会话，开始研究以创建对话。",
     "outputs": "研究产物",
     "workspaceOutputs": "工作区文件",
+    "outputCategories": {
+      "all": "全部",
+      "manuscript": "稿件与汇报",
+      "literature": "文献与笔记",
+      "figure": "图表与数据",
+      "code": "实验代码",
+      "doc": "文档"
+    },
+    "showMoreOutputs": "展开更多（+{{count}}）",
+    "showLessOutputs": "收起部分文件",
     "noOutputs": "暂无研究产物。生成的文件将显示在此处。",
     "loadError": "此部分加载失败。",
     "tools": "工具",
@@ -862,6 +872,16 @@
   "researchLabUI": {
     "tasks": "任务",
     "artifacts": "产物",
+    "sources": "参考来源",
+    "percentComplete": "已完成 {{percent}}%",
+    "noPipelineTasks": "尚未生成研究任务",
+    "activeCount": "{{count}} 项进行中",
+    "pendingCount": "{{count}} 项待开始",
+    "stagesPopulated": "已覆盖 {{count}} 个研究阶段",
+    "noOutputsYet": "暂无阶段产物",
+    "loadedFromBrief": "来自研究简报",
+    "loadedFromInstance": "来自项目元数据",
+    "noPapersAttached": "尚未关联参考论文",
     "overview": "研究概况",
     "overviewHint": "本项目的研究简报、范围与元数据",
     "title": "研究标题",

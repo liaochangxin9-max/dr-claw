@@ -44,7 +44,11 @@ type UseSurveyDataResult = {
 
 const SURVEY_ROOTS = ['Survey/', 'Research/'];
 const SURVEY_REFERENCE_ROOTS = ['Survey/references/', 'Research/references/', 'Ideation/references/'];
-const TEXT_EXTENSIONS = new Set(['.md', '.txt', '.yaml', '.yml', '.csv']);
+const EXCLUDED_WORKSPACE_PATH_RE = /(^|\/)(\.[^/]+|node_modules|__pycache__|venv|dist|build|datasets)\//i;
+const LITERATURE_DIR_RE = /(^|\/)[^/]*(文献|精读|literature|reference|references|reading|readings|papers|survey|bib)[^/]*\//i;
+const SLIDE_OR_ADMIN_DIR_RE = /(^|\/)[^/]*(汇报|presentation|slides|规则|rule|rules)[^/]*\//i;
+const REPORT_NAME_RE = /(综述|对照|report|survey|review|summary|benchmark|comparison|matrix)/i;
+const TEXT_EXTENSIONS = new Set(['.md', '.txt', '.yaml', '.yml', '.csv', '.tsv', '.bib']);
 const JSON_EXTENSIONS = new Set(['.json', '.jsonl']);
 const HTML_EXTENSIONS = new Set(['.html', '.htm']);
 const GRAPH_EXTENSIONS = new Set(['.json', '.jsonl', '.graphml', '.gml', '.cyjs', '.md', '.txt', '.mmd', '.mermaid', '.html', '.htm']);
@@ -60,8 +64,21 @@ function toRelativePath(absolutePath: string, projectRoot: string) {
   return normalizedPath.replace(/^\/+/, '');
 }
 
-function flattenFiles(nodes: ProjectFileNode[], projectRoot: string): SurveyFile[] {
-  const files: SurveyFile[] = [];
+function getPreviewKind(extension: string): SurveyPreviewKind {
+  if (extension === '.pdf') return 'pdf';
+  if (HTML_EXTENSIONS.has(extension)) return 'html';
+  if (extension === '.mmd' || extension === '.mermaid') return 'mermaid';
+  if (extension === '.md') return 'markdown';
+  if (JSON_EXTENSIONS.has(extension) || extension === '.graphml' || extension === '.gml' || extension === '.cyjs') {
+    return 'json';
+  }
+  if (TEXT_EXTENSIONS.has(extension)) return 'text';
+  return 'unsupported';
+}
+
+export function flattenSurveyFiles(nodes: ProjectFileNode[], projectRoot: string): SurveyFile[] {
+  const standardFiles: SurveyFile[] = [];
+  const allCandidates: Array<{ name: string; absolutePath: string; relativePath: string; extension: string }> = [];
 
   const visit = (items: ProjectFileNode[]) => {
     items.forEach((item) => {
@@ -76,65 +93,116 @@ function flattenFiles(nodes: ProjectFileNode[], projectRoot: string): SurveyFile
 
       const relativePath = toRelativePath(item.path, projectRoot);
       const normalizedRelativePath = relativePath.replace(/\\/g, '/');
-
-      const isSurveyRoot = SURVEY_ROOTS.some((root) => normalizedRelativePath.startsWith(root));
-      const isSurveyReferenceRoot = SURVEY_REFERENCE_ROOTS.some((root) => normalizedRelativePath.startsWith(root));
-
-      if (!isSurveyRoot && !isSurveyReferenceRoot) {
+      const baseName = normalizedRelativePath.split('/').pop() || item.name;
+      if (baseName.startsWith('.') || baseName.startsWith('~$') || /^~WRL/i.test(baseName)) {
         return;
       }
 
       const extensionMatch = item.name.match(/(\.[^.]+)$/);
       const extension = extensionMatch ? extensionMatch[1].toLowerCase() : '';
       const lowerRelativePath = normalizedRelativePath.toLowerCase();
-      const isGraph = GRAPH_EXTENSIONS.has(extension)
-        && /(graph|network|citation|knowledge-map|literature-map|relations|mermaid)/.test(lowerRelativePath);
-      const isReferenceFolder = /\/references?\//.test(lowerRelativePath);
-      const isReportFolder = /\/reports?\//.test(lowerRelativePath);
 
-      let category: SurveyFileCategory = 'notes';
-      if (isGraph) {
-        category = 'graphs';
-      } else if (extension === '.pdf' && (isReferenceFolder || isSurveyRoot || isSurveyReferenceRoot)) {
-        category = 'papers';
-      } else if (isReportFolder) {
-        category = 'reports';
-      } else if (JSON_EXTENSIONS.has(extension) || TEXT_EXTENSIONS.has(extension) || HTML_EXTENSIONS.has(extension) || extension === '.pdf') {
-        category = 'notes';
-      } else {
+      const isSurveyRoot = SURVEY_ROOTS.some((root) => normalizedRelativePath.startsWith(root));
+      const isSurveyReferenceRoot = SURVEY_REFERENCE_ROOTS.some((root) => normalizedRelativePath.startsWith(root));
+
+      if (isSurveyRoot || isSurveyReferenceRoot) {
+        const isGraph = GRAPH_EXTENSIONS.has(extension)
+          && /(graph|network|citation|knowledge-map|literature-map|relations|mermaid)/.test(lowerRelativePath);
+        const isReferenceFolder = /\/references?\//.test(lowerRelativePath);
+        const isReportFolder = /\/reports?\//.test(lowerRelativePath);
+
+        let category: SurveyFileCategory = 'notes';
+        if (isGraph) {
+          category = 'graphs';
+        } else if (extension === '.pdf' && (isReferenceFolder || isSurveyRoot || isSurveyReferenceRoot)) {
+          category = 'papers';
+        } else if (isReportFolder) {
+          category = 'reports';
+        } else if (JSON_EXTENSIONS.has(extension) || TEXT_EXTENSIONS.has(extension) || HTML_EXTENSIONS.has(extension) || extension === '.pdf') {
+          category = 'notes';
+        } else {
+          return;
+        }
+
+        standardFiles.push({
+          id: normalizedRelativePath,
+          name: item.name,
+          absolutePath: item.path,
+          relativePath: normalizedRelativePath,
+          extension,
+          category,
+          previewKind: getPreviewKind(extension),
+        });
         return;
       }
 
-      let previewKind: SurveyPreviewKind = 'unsupported';
-      if (extension === '.pdf') {
-        previewKind = 'pdf';
-      } else if (HTML_EXTENSIONS.has(extension)) {
-        previewKind = 'html';
-      } else if (extension === '.mmd' || extension === '.mermaid') {
-        previewKind = 'mermaid';
-      } else if (extension === '.md') {
-        previewKind = 'markdown';
-      } else if (JSON_EXTENSIONS.has(extension) || extension === '.graphml' || extension === '.gml' || extension === '.cyjs') {
-        previewKind = 'json';
-      } else if (TEXT_EXTENSIONS.has(extension)) {
-        previewKind = 'text';
+      if (!EXCLUDED_WORKSPACE_PATH_RE.test(normalizedRelativePath)) {
+        allCandidates.push({
+          name: item.name,
+          absolutePath: item.path,
+          relativePath: normalizedRelativePath,
+          extension,
+        });
       }
-
-      files.push({
-        id: normalizedRelativePath,
-        name: item.name,
-        absolutePath: item.path,
-        relativePath: normalizedRelativePath,
-        extension,
-        category,
-        previewKind,
-      });
     });
   };
 
   visit(nodes);
 
-  return files.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
+  if (standardFiles.length > 0) {
+    return standardFiles.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
+  }
+
+  // Fallback for existing research workspaces that store papers/notes outside Survey/ or Research/
+  const fallbackFiles: SurveyFile[] = [];
+  const hasLitDirPdfs = allCandidates.some(
+    (c) => c.extension === '.pdf' && LITERATURE_DIR_RE.test(c.relativePath),
+  );
+
+  for (const item of allCandidates) {
+    const lowerRel = item.relativePath.toLowerCase();
+    const inLitDir = LITERATURE_DIR_RE.test(item.relativePath);
+    const inSlideOrAdminDir = SLIDE_OR_ADMIN_DIR_RE.test(item.relativePath);
+    const isGraph =
+      item.extension === '.mmd'
+      || item.extension === '.mermaid'
+      || (GRAPH_EXTENSIONS.has(item.extension)
+        && /(graph|citation-map|knowledge-map|literature-map|mermaid)/.test(lowerRel));
+
+    let category: SurveyFileCategory | null = null;
+    if (isGraph) {
+      category = 'graphs';
+    } else if (item.extension === '.pdf') {
+      if (inLitDir || (!hasLitDirPdfs && !inSlideOrAdminDir)) {
+        category = 'papers';
+      }
+    } else if (item.extension === '.bib') {
+      category = 'notes';
+    } else if (inLitDir && (item.extension === '.md' || HTML_EXTENSIONS.has(item.extension))) {
+      if (item.name.toLowerCase() === 'readme.md') {
+        category = 'notes';
+      } else if (REPORT_NAME_RE.test(item.name)) {
+        category = 'reports';
+      } else {
+        category = 'notes';
+      }
+    } else if (inLitDir && (TEXT_EXTENSIONS.has(item.extension) || JSON_EXTENSIONS.has(item.extension))) {
+      category = 'notes';
+    }
+
+    if (!category) continue;
+    fallbackFiles.push({
+      id: item.relativePath,
+      name: item.name,
+      absolutePath: item.absolutePath,
+      relativePath: item.relativePath,
+      extension: item.extension,
+      category,
+      previewKind: getPreviewKind(item.extension),
+    });
+  }
+
+  return fallbackFiles.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
 }
 
 function normalizeTask(rawTask: Record<string, unknown>): SurveyTask | null {
@@ -200,7 +268,7 @@ export function useSurveyData(selectedProject: Project | null): UseSurveyDataRes
         }
 
         const projectTree = (await filesResponse.json()) as ProjectFileNode[];
-        const surveyFiles = flattenFiles(projectTree, projectRoot);
+        const surveyFiles = flattenSurveyFiles(projectTree, projectRoot);
 
         setPapers(surveyFiles.filter((file) => file.category === 'papers'));
         setReports(surveyFiles.filter((file) => file.category === 'reports'));
