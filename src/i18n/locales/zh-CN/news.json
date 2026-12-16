@@ -133,6 +133,7 @@
     "transportJournalsIssns": "期刊 ISSN 列表",
     "transportJournalsIssnsHelp": "每行一条（格式：ISSN | 期刊名，例如 0041-1655 | Transportation Science）。留空将使用默认交通核心期刊。",
     "transportJournalsLookback": "回溯天数",
+    "maxResults": "最大扫描篇数",
     "arxivTitle": "arXiv 设置",
     "huggingfaceTitle": "HuggingFace 设置",
     "githubTitle": "GitHub 设置",

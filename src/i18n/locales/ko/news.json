@@ -132,6 +132,7 @@
     "transportJournalsIssns": "학술지 ISSN 목록",
     "transportJournalsIssnsHelp": "한 줄에 하나씩 입력 (예: 0041-1655 | Transportation Science).",
     "transportJournalsLookback": "조회 기간 (일)",
+    "maxResults": "최대 스캔 논문 수",
     "arxivTitle": "arXiv 설정",
     "huggingfaceTitle": "HuggingFace 설정",
     "githubTitle": "GitHub 설정",

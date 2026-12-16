@@ -133,6 +133,7 @@
     "transportJournalsIssns": "Journal ISSN List",
     "transportJournalsIssnsHelp": "One per line (format: ISSN | Journal Name, e.g. 0041-1655 | Transportation Science).",
     "transportJournalsLookback": "Lookback Days",
+    "maxResults": "Max Articles to Scan",
     "arxivTitle": "arXiv Settings",
     "huggingfaceTitle": "HuggingFace Settings",
     "githubTitle": "GitHub Settings",
