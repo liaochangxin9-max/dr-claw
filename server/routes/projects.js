@@ -4,7 +4,7 @@ import fsSync from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import os from 'os';
-import { addProjectManually, getWorkspaceRootFromConfig, setWorkspaceRootInConfig } from '../projects.js';
+import { addProjectManually, discoverProjects, getWorkspaceRootFromConfig, setWorkspaceRootInConfig } from '../projects.js';
 import { IS_PLATFORM } from '../constants/config.js';
 
 const router = express.Router();
@@ -185,10 +185,17 @@ export async function validateWorkspacePath(requestedPath) {
   }
 }
 
-/**
- * Get current workspace root path
- * GET /api/projects/workspace-root
- */
+// Explicit discovery only. Import still goes through normal workspace validation.
+router.get('/discover', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await discoverProjects(req.user.id));
+  } catch (error) {
+    console.error('Error discovering existing projects:', error);
+    res.status(500).json({ error: 'Could not discover projects' });
+  }
+});
+
 router.get('/workspace-root', async (req, res) => {
   try {
     const currentRoot = await getWorkspacesRoot();
@@ -382,6 +389,9 @@ router.post('/create-workspace', async (req, res) => {
     }
 
   } catch (error) {
+    if (error.code === 'PROJECT_TRASHED') {
+      return res.status(409).json({ code: error.code, error: error.message });
+    }
     console.error('Error creating workspace:', error);
     res.status(500).json({
       error: error.message || 'Failed to create workspace',
@@ -517,7 +527,7 @@ router.get('/clone-progress', async (req, res) => {
     gitProcess.on('close', async (code) => {
       if (code === 0) {
         try {
-          const project = await addProjectManually(clonePath);
+          const project = await addProjectManually(clonePath, null, req.user.id);
           sendEvent('complete', { project, message: 'Repository cloned successfully' });
         } catch (error) {
           sendEvent('error', { message: `Clone succeeded but failed to add project: ${error.message}` });

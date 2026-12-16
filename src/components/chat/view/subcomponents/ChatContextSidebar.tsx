@@ -73,6 +73,7 @@ interface ChatContextSidebarProps {
   chatMessages: ChatMessage[];
   onFileOpen?: (filePath: string, diffInfo?: unknown) => void;
   activeSidebarTab?: SidebarTab;
+  hideSessionContext?: boolean;
   onSidebarTabChange?: (tab: SidebarTab) => void;
   isCollapsed?: boolean;
   onCollapsedChange?: (collapsed: boolean) => void;
@@ -186,6 +187,7 @@ export default function ChatContextSidebar({
   chatMessages,
   onFileOpen,
   activeSidebarTab = 'context',
+  hideSessionContext = false,
   onSidebarTabChange,
   isCollapsed: controlledCollapsed,
   onCollapsedChange,
@@ -492,7 +494,7 @@ export default function ChatContextSidebar({
       <div className={cn('flex items-center gap-1 border-b border-border/60', isSidebarCollapsed ? 'justify-center px-2 py-2' : 'px-1.5 py-1.5')}>
         {!isSidebarCollapsed && (
           <div className="context-sidebar-tabs flex min-w-0 flex-1 gap-0.5">
-            {SIDEBAR_TABS.map((tab) => {
+            {SIDEBAR_TABS.filter(tab => !hideSessionContext || tab.id !== 'context').map((tab) => {
               const TabIcon = tab.icon;
               const isActive = tab.id === activeSidebarTab;
               const label = t(tab.labelKey);
@@ -556,7 +558,7 @@ export default function ChatContextSidebar({
 
       {isSidebarCollapsed ? (
         <div className="flex flex-1 flex-col items-center gap-2 p-3 pt-4">
-          {SIDEBAR_TABS.map((tab) => {
+          {SIDEBAR_TABS.filter(tab => !hideSessionContext || tab.id !== 'context').map((tab) => {
             const TabIcon = tab.icon;
             const isActive = tab.id === activeSidebarTab;
             return (

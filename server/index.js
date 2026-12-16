@@ -42,7 +42,7 @@ import pty from 'node-pty';
 import fetch from 'node-fetch';
 import mime from 'mime-types';
 
-import { getProjects, getTrashedProjects, getSessions, getSessionMessages, renameProject, renameSession, deleteSession, deleteProject, restoreProject, deleteTrashedProject, addProjectManually, extractProjectDirectory, resolveClaudeProjectDirs, clearProjectDirectoryCache, projectsEvents, warmClaudeProjectIndex, flushClaudeCwdCache, searchSessionContent } from './projects.js';
+import { getProjects, isRegisteredSession, getTrashedProjects, getSessions, getSessionMessages, renameProject, renameSession, deleteSession, deleteProject, restoreProject, deleteTrashedProject, addProjectManually, extractProjectDirectory, resolveClaudeProjectDirs, clearProjectDirectoryCache, projectsEvents, warmClaudeProjectIndex, flushClaudeCwdCache, searchSessionContent } from './projects.js';
 import { getProjectTokenUsageSummary } from './project-token-usage.js';
 import { queryClaudeSDK, abortClaudeSDKSession, isClaudeSDKSessionActive, getClaudeSDKSessionStartTime, getActiveClaudeSDKSessions, resolveToolApproval } from './claude-sdk.js';
 import { spawnCursor, abortCursorSession, isCursorSessionActive, getCursorSessionStartTime, getActiveCursorSessions } from './cursor-cli.js';
@@ -63,6 +63,8 @@ import btwRoutes from './routes/btw.js';
 import settingsRoutes from './routes/settings.js';
 import agentRoutes from './routes/agent.js';
 import projectsRoutes, { WORKSPACES_ROOT, getWorkspacesRoot, validateWorkspacePath } from './routes/projects.js';
+import { createT3Router } from './routes/t3.js';
+import { isCorsOriginAllowed } from './utils/accessPolicy.js';
 import cliAuthRoutes from './routes/cli-auth.js';
 import subscriptionUsageRoutes from './routes/subscription-usage.js';
 import userRoutes from './routes/user.js';
@@ -116,11 +118,11 @@ const WATCHER_IGNORED_PATTERNS = [
 const WATCHER_DEBOUNCE_MS = 1000;
 let projectsWatchers = [];
 let projectsWatcherDebounceTimer = null;
-const connectedClients = new Set();
+const connectedClients = new Map(); // authenticated chat socket -> user ID
 let isGetProjectsRunning = false; // Flag to prevent reentrant calls
 let hasPendingProjectsUpdate = false;
 let lastWatcherEvent = null;
-let lastProjectsUpdateSignature = '';
+const lastProjectSnapshots = new WeakMap();
 // Assigned by setupProjectsWatcher(); lets background discovery passes reuse the
 // same debounced broadcast instead of pushing their own project snapshots.
 let scheduleProjectsBroadcast = null;
@@ -155,14 +157,13 @@ function shouldProcessProjectsWatcherEvent(eventType, filePath, provider) {
     return true;
 }
 
-// Broadcast progress to all connected WebSocket clients
-function broadcastProgress(progress) {
+function broadcastProgress(userId, progress) {
     const message = JSON.stringify({
         type: 'loading_progress',
         ...progress
     });
-    connectedClients.forEach(client => {
-        if (client.readyState === WebSocket.OPEN) {
+    connectedClients.forEach((owner, client) => {
+        if (owner === userId && client.readyState === WebSocket.OPEN) {
             client.send(message);
         }
     });
@@ -213,33 +214,28 @@ async function setupProjectsWatcher() {
                 // Clear project directory cache when files change
                 clearProjectDirectoryCache();
 
-                // Get updated projects list
-                const updatedProjects = await getProjects();
-
-                // Serialize once and reuse it as the change signature. The
-                // project list can be megabytes, so stringifying it twice per
-                // watcher event was pure GC pressure on the main thread.
-                const projectsJson = JSON.stringify(updatedProjects);
-
-                // Skip broadcasting identical snapshots
-                if (projectsJson === lastProjectsUpdateSignature) {
-                    return;
+                // Never send a global snapshot or an unrelated filesystem path to a client.
+                for (const userId of new Set(connectedClients.values())) {
+                    const projects = await getProjects(userId);
+                    const projectsJson = JSON.stringify(projects);
+                    const sessionId = filePath && path.basename(filePath, '.jsonl');
+                    const visible = sessionId && projects.some(project =>
+                        project.sessions.some(session => session.id === sessionId));
+                    const event = {
+                        type: 'projects_updated',
+                        timestamp: new Date().toISOString(),
+                        changeType: eventType ?? null,
+                        changedFile: visible ? 'sessions/' + sessionId + '.jsonl' : null,
+                        watchProvider: provider ?? null,
+                    };
+                    const message = JSON.stringify(event).slice(0, -1) + ',"projects":' + projectsJson + '}';
+                    connectedClients.forEach((owner, client) => {
+                        if (owner !== userId || client.readyState !== WebSocket.OPEN) return;
+                        if (lastProjectSnapshots.get(client) === projectsJson) return;
+                        client.send(message);
+                        lastProjectSnapshots.set(client, projectsJson);
+                    });
                 }
-                lastProjectsUpdateSignature = projectsJson;
-
-                // Notify all connected clients about the project changes
-                const updateMessage = '{"type":"projects_updated","projects":' + projectsJson
-                    + ',"timestamp":' + JSON.stringify(new Date().toISOString())
-                    + ',"changeType":' + JSON.stringify(eventType ?? null)
-                    + ',"changedFile":' + JSON.stringify(rootPath && filePath ? path.relative(rootPath, filePath) : null)
-                    + ',"watchProvider":' + JSON.stringify(provider ?? null)
-                    + '}';
-
-                connectedClients.forEach(client => {
-                    if (client.readyState === WebSocket.OPEN) {
-                        client.send(updateMessage);
-                    }
-                });
 
             } catch (error) {
                 console.error('[ERROR] Error handling project changes:', error);
@@ -449,10 +445,17 @@ app.locals.wss = wss;
 
 // Parse VITE_PORT early so CORS reflects the actual frontend port.
 const CORS_VITE_PORT = parsePortNumber(process.env.VITE_PORT, DEFAULT_FRONTEND_PORT);
+const DEFAULT_CORS_ORIGINS = [
+  `http://localhost:${getFrontendPortSync(CORS_VITE_PORT)}`,
+  `http://127.0.0.1:${getFrontendPortSync(CORS_VITE_PORT)}`,
+];
 app.use(cors({
-  origin: process.env.DR_CLAW_CORS_ORIGINS
-    ? process.env.DR_CLAW_CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
-    : [`http://localhost:${getFrontendPortSync(CORS_VITE_PORT)}`, `http://127.0.0.1:${getFrontendPortSync(CORS_VITE_PORT)}`],
+  origin(origin, callback) {
+    if (isCorsOriginAllowed(origin, DEFAULT_CORS_ORIGINS)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
   credentials: true,
 }));
 app.use(express.json({
@@ -495,6 +498,13 @@ app.use('/api/auth', authRoutes);
 
 // Projects API Routes (protected)
 app.use('/api/projects', authenticateToken, projectsRoutes);
+if (process.env.DR_CLAW_T3_ENABLED !== '0' && !IS_PLATFORM) {
+    app.use('/api/t3', authenticateToken, createT3Router());
+} else {
+    app.use('/api/t3', (_req, res) => {
+        res.status(404).json({ error: 'T3 入口已关闭。' });
+    });
+}
 
 // Git API Routes (protected)
 app.use('/api/git', authenticateToken, gitRoutes);
@@ -794,7 +804,7 @@ app.post('/api/system/update', authenticateToken, async (req, res) => {
 app.get('/api/projects', authenticateToken, async (req, res) => {
     try {
         const userId = req.user?.id;
-        const projects = await getProjects(userId, broadcastProgress);
+        const projects = await getProjects(userId, progress => broadcastProgress(userId, progress));
         res.json(projects);
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -909,8 +919,7 @@ app.get('/api/projects/:projectName/sessions/:sessionId/tags', authenticateToken
         const { projectName, sessionId } = req.params;
         // Lazy initialization: idempotent, uses INSERT OR IGNORE internally.
         tagDb.ensureDefaultStageTags(projectName);
-        const session = sessionDb.getSessionById(sessionId);
-        if (!session || session.project_name !== projectName) {
+        if (!await isRegisteredSession(projectName, sessionId, req.user.id)) {
             return res.status(404).json({ error: 'Session not found' });
         }
 
@@ -932,8 +941,7 @@ app.put('/api/projects/:projectName/sessions/:sessionId/tags', authenticateToken
 
         // Lazy initialization: idempotent, uses INSERT OR IGNORE internally.
         tagDb.ensureDefaultStageTags(projectName);
-        const session = sessionDb.getSessionById(sessionId);
-        if (!session || session.project_name !== projectName) {
+        if (!await isRegisteredSession(projectName, sessionId, req.user.id)) {
             return res.status(404).json({ error: 'Session not found' });
         }
 
@@ -950,9 +958,7 @@ app.put('/api/projects/:projectName/sessions/:sessionId/tags', authenticateToken
 app.get('/api/projects/:projectName/sessions/:sessionId/context-review', authenticateToken, async (req, res) => {
     try {
         const { projectName, sessionId } = req.params;
-        const session = sessionDb.getSessionById(sessionId);
-
-        if (!session || session.project_name !== projectName) {
+        if (!await isRegisteredSession(projectName, sessionId, req.user.id)) {
             return res.status(404).json({ error: 'Session not found' });
         }
 
@@ -970,9 +976,7 @@ app.put('/api/projects/:projectName/sessions/:sessionId/context-review', authent
     try {
         const { projectName, sessionId } = req.params;
         const { reviews } = req.body || {};
-        const session = sessionDb.getSessionById(sessionId);
-
-        if (!session || session.project_name !== projectName) {
+        if (!await isRegisteredSession(projectName, sessionId, req.user.id)) {
             return res.status(404).json({ error: 'Session not found' });
         }
 
@@ -1568,11 +1572,9 @@ const activeSessionChecks = {
 function handleChatConnection(ws, request) {
     console.log('[INFO] Chat WebSocket connected');
 
-    // Add to connected clients for project updates
-    connectedClients.add(ws);
-
     const user = request?.user || {};
     const userId = user.userId || user.id || null;
+    if (userId != null) connectedClients.set(ws, userId);
     const telemetryContext = {
         userId: userId,
         username: user.username || null,

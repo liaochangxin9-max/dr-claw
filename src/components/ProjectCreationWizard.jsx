@@ -8,6 +8,53 @@ import { useTranslation } from 'react-i18next';
 import generateWorkspaceName from '../utils/workspaceNameGenerator';
 import { buildImportedWorkspaceScanPrompt } from '../utils/importedWorkspaceAnalysis';
 
+function ExistingProjectPicker({ onSelect }) {
+  const { t } = useTranslation();
+  const [projects, setProjects] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const discover = async () => {
+    setLoading(true);
+    setFailed(false);
+    try {
+      const response = await api.discoverProjects();
+      if (!response.ok) throw new Error('Discovery failed');
+      const candidates = await response.json();
+      if (!Array.isArray(candidates)) throw new Error('Invalid discovery response');
+      setProjects(candidates);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <Button type="button" variant="outline" onClick={discover} disabled={loading}>
+        {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FolderOpen className="mr-2 h-4 w-4" />}
+        {t('projectWizard.step2.discover')}
+      </Button>
+      {failed && <p role="alert" className="text-sm text-destructive">{t('projectWizard.step2.discoverFailed')}</p>}
+      {projects && !loading && !failed && (
+        projects.length === 0
+          ? <p role="status" className="text-sm text-muted-foreground">{t('projectWizard.step2.noneFound')}</p>
+          : <ul className="max-h-44 divide-y overflow-y-auto rounded-md border">
+              {projects.map(project => (
+                <li key={project.path}>
+                  <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-accent"
+                    onClick={() => { onSelect(project); setProjects(null); }}>
+                    <span className="font-medium">{project.displayName}</span>
+                    <span className="block break-all text-xs text-muted-foreground">{project.path}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+      )}
+    </div>
+  );
+}
+
 const ProjectCreationWizard = ({ onClose, onProjectCreated }) => {
   const { t } = useTranslation();
   const dialogRef = useRef(null);
@@ -199,6 +246,7 @@ const ProjectCreationWizard = ({ onClose, onProjectCreated }) => {
       const data = await response.json();
 
       if (!response.ok) {
+        if (data.code === 'PROJECT_TRASHED') throw new Error(t('projectWizard.step2.restoreFirst'));
         throw new Error(data.details || data.error || t('projectWizard.errors.failedToCreate'));
       }
 
@@ -425,6 +473,14 @@ const ProjectCreationWizard = ({ onClose, onProjectCreated }) => {
           {/* Step 2: Configure workspace */}
           {step === 2 && (
             <div className="space-y-4">
+              {workspaceType === 'existing' && (
+                <ExistingProjectPicker onSelect={project => {
+                  setWorkspacePath(project.path);
+                  setProjectName(project.displayName);
+                  setShowPathDropdown(false);
+                  setError(null);
+                }} />
+              )}
               {/* Project Name (Optional/New) */}
               <div>
                 <label htmlFor="workspace-project-name" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
@@ -481,7 +537,7 @@ const ProjectCreationWizard = ({ onClose, onProjectCreated }) => {
                       type="text"
                       id="workspace-project-path"
                       value={workspacePath}
-                      onChange={(e) => setWorkspacePath(e.target.value)}
+                      onChange={(e) => setWorkspacePath(e.target.value.replace(/^"(.+)"$/, '$1'))}
                       placeholder={workspaceType === 'existing' ? '/path/to/existing/workspace' : '/path/to/new/workspace'}
                       className="w-full"
                     />

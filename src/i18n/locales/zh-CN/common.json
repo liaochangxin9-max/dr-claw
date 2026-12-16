@@ -361,6 +361,10 @@
     },
     "step2": {
       "existingPath": "工作区路径",
+      "discover": "发现已有项目",
+      "restoreFirst": "该项目已移入回收站。请在回收站中恢复项目。",
+      "noneFound": "未发现可添加的项目。你仍可在下方填写路径。",
+      "discoverFailed": "暂时无法查找项目。请重试或在下方填写路径。",
       "newPath": "工作区路径",
       "existingPlaceholder": "/path/to/existing/workspace",
       "newPlaceholder": "/path/to/new/workspace",
@@ -1123,5 +1127,12 @@
     "loading": "正在打开登录终端…",
     "refreshFailed": "无法刷新 CLI 状态，请重试。",
     "openFailed": "无法打开指南，请重试。"
+  },
+  "t3": {
+    "open": "T3 跨模型对话",
+    "continue": "在 T3 中接续",
+    "orchestrate": "T3 调度",
+    "excerpt": "仅携带最近可见的文字对话摘录与当前草稿进入 T3，不包含隐藏思考、工具输出与原附件；发送前可自由编辑。",
+    "access": "将切换到本机 T3 Code 跨模型对话。通过本机 T3 启动的新对话默认具有完全访问权限（不会沿用 Dr. Claw 原生聊天的审批设置），仅限本机主账号使用。确认进入吗？"
   }
 }

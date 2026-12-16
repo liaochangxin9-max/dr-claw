@@ -30,8 +30,12 @@ import { normalizePath, toRelativePath, isSafePath, fileNameFromPath } from '../
 import { useDeviceSettings } from '../../../hooks/useDeviceSettings';
 import LazyLoadBoundary from '../../LazyLoadBoundary';
 import lazyWithRetry from '../../../utils/lazyWithRetry';
+import { IS_PLATFORM } from '../../../constants/config';
+import { t3Excerpt } from '../t3Entry';
 
 const CodeEditor = lazyWithRetry(() => import('../../CodeEditor'));
+const T3Chat = lazyWithRetry(() => import('../t3/T3Chat'));
+const t3Enabled = !IS_PLATFORM && import.meta.env.VITE_DR_CLAW_T3_ENABLED !== '0';
 
 const DEFAULT_PROVIDER_AVAILABILITY: Record<Provider, ProviderAvailability> = {
   claude: { cliAvailable: true, cliCommand: 'claude', installHint: null },
@@ -122,6 +126,7 @@ function ChatInterface({
   const mobileToolsTrigger = useRef<HTMLButtonElement>(null);
   const [isShellEditPromptOpen, setIsShellEditPromptOpen] = useState(false);
   const [editingFile, setEditingFile] = useState<EditingFile | null>(null);
+  const [t3, setT3] = useState<{ initialText: string; task?: { text: string } } | null>(null);
 
   const handleFileOpen = useCallback((filePath: string, diffInfo?: unknown) => {
     const root = selectedProject?.fullPath || selectedProject?.path || '';
@@ -495,10 +500,14 @@ function ChatInterface({
     const nextPrompt = prompt && prompt.trim()
       ? prompt
       : t('tasks.nextTaskPrompt', { defaultValue: 'Start the next task' });
+    if (t3) {
+      setT3({ ...t3, task: { text: nextPrompt } });
+      return;
+    }
     if (!loadMessageIntoComposer({ content: nextPrompt })) return;
     const stage = String(task?.stage || '').trim().toLowerCase();
     setPendingStageTagKeys(stage ? [stage] : []);
-  }, [loadMessageIntoComposer, setPendingStageTagKeys, t]);
+  }, [loadMessageIntoComposer, setPendingStageTagKeys, t, t3]);
 
   useEffect(() => {
     if (!researchTaskDraft || researchTaskDraft.projectName !== selectedProject?.name || selectedSession || isLoading) return;
@@ -651,6 +660,7 @@ function ChatInterface({
 
   useEffect(() => {
     setEditingFile(null);
+    setT3(null);
   }, [selectedSession?.id, selectedProject?.name]);
 
   useEffect(() => {
@@ -823,12 +833,40 @@ function ChatInterface({
     );
   }
 
+  function openT3(continueNative: boolean) {
+    if (!window.confirm(t('common:t3.access'))) return;
+    setT3({ initialText: continueNative ? t3Excerpt(chatMessages, input) : '' });
+  }
+
   return (
     <>
       <div data-chat-workspace className={`relative h-full flex min-h-0 ${isMobile ? 'flex-col' : 'flex-row'}`}>
         {isMobile && !mobileToolsOpen && <div className="flex shrink-0 justify-end border-b border-border px-3 py-1"><Button variant="ghost" size="sm" ref={mobileToolsTrigger} onClick={() => setMobileToolsOpen(true)}>{t('common:workbench.researchTools')}</Button></div>}
         <div className={`relative min-h-0 min-w-0 flex-1 flex-col ${isMobile && mobileToolsOpen ? 'hidden' : 'flex'}`}>
-          <div className={`flex min-h-0 flex-1 flex-col ${isEmpty ? 'justify-start pt-[18vh] overflow-y-auto' : ''}`}>
+          {t3Enabled && !t3 && !editingFile && (
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 border-b border-border/60 px-3 py-1">
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openT3(false)}>
+                {t('common:t3.open')}
+              </Button>
+              {(chatMessages.length > 0 || input.trim()) && (
+                <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={isLoading || isLoadingSessionMessages}
+                  title={t('common:t3.excerpt')} onClick={() => openT3(true)}>
+                  {t('common:t3.continue')}
+                </Button>
+              )}
+            </div>
+          )}
+          {t3 && (
+            <div className={editingFile ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+              <LazyLoadBoundary resetKey={selectedProject.name} onClose={() => setT3(null)}>
+                <Suspense fallback={<p role="status">{t('common:mainContent.loading')}</p>}>
+                  <T3Chat key={selectedProject.name} projectName={selectedProject.name} initialText={t3.initialText}
+                    taskDraft={t3.task} onExit={() => setT3(null)} sendByCtrlEnter={sendByCtrlEnter} />
+                </Suspense>
+              </LazyLoadBoundary>
+            </div>
+          )}
+          <div className={t3 && !editingFile ? 'hidden' : `flex min-h-0 flex-1 flex-col ${isEmpty && !editingFile ? 'justify-start pt-[18vh] overflow-y-auto' : ''}`}>
         {shouldShowImportedProjectAnalysisPrompt && (
           <div className="mx-auto mt-4 w-full max-w-3xl px-3 sm:px-4">
             <div className="rounded-lg border border-border bg-card px-4 py-4 sm:px-5">
@@ -1072,13 +1110,14 @@ function ChatInterface({
           {isMobile && <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2"><span className="text-sm font-medium">{t('common:workbench.researchTools')}</span><Button variant="ghost" size="sm" onClick={() => { setMobileToolsOpen(false); requestAnimationFrame(() => mobileToolsTrigger.current?.focus()); }}>{t('common:buttons.close')}</Button></div>}
         <ChatContextSidebar
           selectedProject={selectedProject}
-          selectedSession={selectedSession}
-          currentSessionId={currentSessionId}
+          selectedSession={t3 ? null : selectedSession}
+          currentSessionId={t3 ? null : currentSessionId}
           provider={provider}
           newSessionMode={newSessionMode}
-          chatMessages={chatMessages}
+          chatMessages={t3 ? [] : chatMessages}
           onFileOpen={handleFileOpen}
-          activeSidebarTab={sidebarTab}
+          activeSidebarTab={t3 && sidebarTab === 'context' ? 'research' : sidebarTab}
+          hideSessionContext={Boolean(t3)}
           onSidebarTabChange={setSidebarTab}
           isCollapsed={isSidebarCollapsed}
           onCollapsedChange={setIsSidebarCollapsed}

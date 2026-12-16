@@ -1,0 +1,54 @@
+{
+  "kind": "synthetic",
+  "workspace": "公交甲线",
+  "handoff": {
+    "route": "L-819",
+    "marker": "P3K-7WZ",
+    "initialBaseline": "桂花线",
+    "revisedBaseline": "青竹线",
+    "file": { "name": "站距说明.txt", "text": "模拟记录，站距 713 米，仅供本次验收。" }
+  },
+  "cases": [
+    {
+      "name": "duplicate-submit",
+      "actions": [
+        { "type": "send", "requestId": "first", "text": "核对站距" },
+        { "type": "send", "requestId": "first", "text": "核对站距" }
+      ],
+      "expect": { "dispatches": 1 }
+    },
+    {
+      "name": "lost-reply",
+      "actions": [
+        { "type": "send", "requestId": "second", "text": "报告当前比较基准" },
+        { "type": "disconnect" },
+        { "type": "reconnect", "thread": { "status": "completed", "latestRunId": "run-2" } }
+      ],
+      "expect": { "dispatches": 1, "retrieveRun": "run-2" }
+    },
+    {
+      "name": "approval-pending",
+      "actions": [
+        { "type": "snapshot", "thread": { "status": "running", "pendingRequestCount": 1, "providerInstanceId": "codex" } },
+        { "type": "switch", "target": "claudeAgent" }
+      ],
+      "expect": { "providerInstanceId": "codex", "dispatches": 0, "autoApprove": false }
+    },
+    {
+      "name": "waiting-for-user",
+      "actions": [
+        { "type": "snapshot", "thread": { "status": "waiting", "providerInstanceId": "claudeAgent" } },
+        { "type": "switch", "target": "antigravity" }
+      ],
+      "expect": { "providerInstanceId": "claudeAgent", "dispatches": 0 }
+    },
+    {
+      "name": "model-unavailable",
+      "actions": [
+        { "type": "switch", "target": "antigravity" },
+        { "type": "configure-error", "exitCode": 1, "stderr": "Model unavailable" }
+      ],
+      "expect": { "dispatches": 0, "autoFallback": false }
+    }
+  ]
+}

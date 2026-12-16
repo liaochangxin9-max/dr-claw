@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -19,6 +19,12 @@ import { api } from '../utils/api';
 import useLocalStorage from '../hooks/useLocalStorage';
 import { useTaskMaster } from '../contexts/TaskMasterContext';
 import JsonTreeViewer from './JsonTreeViewer';
+import LazyLoadBoundary from './LazyLoadBoundary';
+import lazyWithRetry from '../utils/lazyWithRetry';
+import { IS_PLATFORM } from '../constants/config';
+
+const T3TaskOrchestrator = lazyWithRetry(() => import('./research-lab/T3TaskOrchestrator'));
+const t3Enabled = !IS_PLATFORM && import.meta.env.VITE_DR_CLAW_T3_ENABLED !== '0';
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -816,6 +822,7 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, projectName, on
   const [deleteConfirmTask, setDeleteConfirmTask] = useState(null);
   const [deletingTask, setDeletingTask] = useState(false);
   const [taskError, setTaskError] = useState(null);
+  const [selectedT3TaskId, setSelectedT3TaskId] = useState(null);
 
   // Clear all interaction state when project changes
   useEffect(() => {
@@ -823,6 +830,7 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, projectName, on
     setEditingTaskId(null);
     setEditForm({ title: '', description: '' });
     setAddingToStage(null);
+    setSelectedT3TaskId(null);
     setAddForm({ title: '', description: '' });
     setDeleteConfirmTask(null);
   }, [projectName]);
@@ -1199,6 +1207,17 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, projectName, on
                                   <div className="col-start-2 flex flex-wrap items-start gap-2 lg:col-start-3 lg:flex-col lg:items-end">
                                     <div className="flex items-center gap-1">
                                       <span className={`text-xs px-1.5 py-0.5 rounded ${statusMeta.className}`}>{t(`researchLabTaskBoard.states.${task.status}`, { defaultValue: statusMeta.label })}</span>
+                                      {t3Enabled && !compact && projectName && task.status !== 'done' && (
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          className="h-6 px-2 text-xs"
+                                          onClick={(e) => { e.stopPropagation(); setSelectedT3TaskId(String(task.id)); }}
+                                        >
+                                          <Sparkles className="w-3 h-3 mr-1" />
+                                          {t('t3.orchestrate')}
+                                        </Button>
+                                      )}
                                       <Button
                                         variant="ghost"
                                         size="sm"
@@ -1254,6 +1273,22 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, projectName, on
                 );
               })}
             </div>
+
+            {t3Enabled && !compact && projectName && (
+              <div className="pt-2 border-t border-border/60">
+                <LazyLoadBoundary resetKey={projectName}>
+                  <Suspense fallback={null}>
+                    <T3TaskOrchestrator
+                      projectName={projectName}
+                      tasks={normalizedTasks}
+                      selectedTaskId={selectedT3TaskId}
+                      onClearSelectedTask={() => setSelectedT3TaskId(null)}
+                      onTasksChanged={onTaskUpdated}
+                    />
+                  </Suspense>
+                </LazyLoadBoundary>
+              </div>
+            )}
           </>
         )}
       </div>}

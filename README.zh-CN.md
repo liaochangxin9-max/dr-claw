@@ -690,7 +690,7 @@ Dr. Claw 的核心功能是 **Research Lab**。
 
 首次打开 Dr. Claw 时，您会看到 **Projects** 侧边栏。您有两种选择：
 
-- **打开已有项目** — Dr. Claw 会自动发现已注册项目，以及来自 Claude Code、Codex、Gemini 的关联会话。
+- **打开已有项目** — 侧栏只列出手动添加的项目。选“现有工作区”，点“下一步”后可用“发现已有项目”查找 Claude Code 和 Codex 历史中出现过的目录，也可以直接填写路径。确认后才会添加，同一目录的历史会话归到一个项目下。
 - **创建新项目** — 点击 **"+"** 按钮，选择本机的一个目录，Dr. Claw 会创建：`.claude/`、`.agents/`、`.gemini/` 等 Agent 目录、标准工作区元数据、链接的 `skills/` 目录、预设研究目录（`Survey/references`、`Survey/reports`、`Ideation/ideas`、`Ideation/references`、`Experiment/code_references`、`Experiment/datasets`、`Experiment/core_code`、`Experiment/analysis`、`Publication/paper`、`Promotion/homepage`、`Promotion/slides`、`Promotion/audio`、`Promotion/video`），以及项目根目录下的 **instance.json**（上述目录的绝对路径写入其中）。Cursor Agent 支持即将推出。
 
 > **默认项目存储路径：** 新项目默认存储在 `~/dr-claw` 目录下。可在 **Settings → Appearance → Default Project Path** 中修改，也可通过环境变量 `WORKSPACES_ROOT` 设置。该配置持久化在 `~/.claude/project-config.json` 中。

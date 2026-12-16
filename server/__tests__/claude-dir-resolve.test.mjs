@@ -8,13 +8,15 @@ const originalUserProfile = process.env.USERPROFILE;
 const originalDatabasePath = process.env.DATABASE_PATH;
 
 let tempRoot = null;
+let loaded;
 
 async function loadTestModules() {
   vi.resetModules();
   const projects = await import('../projects.js');
   const database = await import('../database/db.js');
   await database.initializeDatabase();
-  return { projects, database };
+  loaded = { projects, database };
+  return loaded;
 }
 
 // Mirrors how the Claude CLI currently derives ~/.claude/projects dir names.
@@ -70,6 +72,9 @@ describe('Claude CLI session directory resolution', () => {
   });
 
   afterEach(async () => {
+    await loaded?.projects.flushClaudeCwdCache();
+    if (loaded?.database.db.open) loaded.database.db.close();
+    loaded = undefined;
     vi.resetModules();
 
     if (originalHome === undefined) delete process.env.HOME;

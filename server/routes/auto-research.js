@@ -3,7 +3,8 @@ import crypto from 'crypto';
 import path from 'path';
 import { promises as fs } from 'fs';
 
-import { appSettingsDb, autoResearchDb, userDb } from '../database/db.js';
+import { appSettingsDb, autoResearchDb, db, userDb } from '../database/db.js';
+import { hasActiveT3TaskRun } from '../utils/t3Runs.js';
 import { extractProjectDirectory } from '../projects.js';
 import { CLAUDE_MODELS, CODEX_MODELS, GEMINI_MODELS, OPENROUTER_MODELS } from '../../shared/modelConstants.js';
 import { queryClaudeSDK, abortClaudeSDKSession, isClaudeSDKSessionActive } from '../claude-sdk.js';
@@ -184,7 +185,7 @@ function serializeRun(run, runtime = null) {
   };
 }
 
-function buildEligibility(profile, pipelineState, activeRun) {
+function buildEligibility(profile, pipelineState, activeRun, t3RunActive = false) {
   const reasons = [];
 
   if (!profile?.notification_email) {
@@ -201,6 +202,9 @@ function buildEligibility(profile, pipelineState, activeRun) {
   }
   if (activeRun) {
     reasons.push('run_in_progress');
+  }
+  if (t3RunActive) {
+    reasons.push('t3_run_in_progress');
   }
 
   return {
@@ -419,7 +423,8 @@ router.get('/:projectName/status', async (req, res) => {
     const latestRun = autoResearchDb.getLatestRunForProject(userId, projectName);
     const activeRuntime = activeRun ? activeRuns.get(activeRun.id) || null : null;
     const latestRuntime = latestRun ? activeRuns.get(latestRun.id) || null : null;
-    const eligibility = buildEligibility(profile, pipelineState, activeRun);
+    const t3RunActive = hasActiveT3TaskRun(db, userId, projectName);
+    const eligibility = buildEligibility(profile, pipelineState, activeRun, t3RunActive);
 
     const activeProvider = activeRuntime?.provider || activeRun?.provider || latestRuntime?.provider || latestRun?.provider || 'claude';
     res.json({
@@ -466,11 +471,14 @@ router.post('/:projectName/start', async (req, res) => {
     const profile = userDb.getProfile(userId);
     const existingRun = autoResearchDb.getActiveRunForProject(userId, projectName);
     const pipelineState = await readPipelineState(projectPath);
-    const eligibility = buildEligibility(profile, pipelineState, existingRun);
+    const t3RunActive = hasActiveT3TaskRun(db, userId, projectName);
+    const eligibility = buildEligibility(profile, pipelineState, existingRun, t3RunActive);
 
     if (!eligibility.eligible) {
-      return res.status(400).json({
-        error: 'Project is not eligible for Auto Research',
+      return res.status(t3RunActive ? 409 : 400).json({
+        error: t3RunActive
+          ? 'Project has an active T3 task orchestration run'
+          : 'Project is not eligible for Auto Research',
         eligibility,
       });
     }

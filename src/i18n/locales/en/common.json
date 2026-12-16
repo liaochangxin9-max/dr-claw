@@ -361,6 +361,10 @@
     },
     "step2": {
       "existingPath": "Workspace Path",
+      "discover": "Discover existing projects",
+      "restoreFirst": "This project is in the trash. Restore it there first.",
+      "noneFound": "No new projects found. You can still enter a path below.",
+      "discoverFailed": "Could not find projects. Try again or enter a path below.",
       "newPath": "Workspace Path",
       "existingPlaceholder": "/path/to/existing/workspace",
       "newPlaceholder": "/path/to/new/workspace",
@@ -1130,5 +1134,12 @@
     "loading": "Opening login terminal…",
     "refreshFailed": "Could not refresh CLI status. Try again.",
     "openFailed": "Could not open the guide. Try again."
+  },
+  "t3": {
+    "open": "T3 Multi-Model Chat",
+    "continue": "Continue in T3",
+    "orchestrate": "T3 Run",
+    "excerpt": "Copies only recent visible text turns and your current draft into an editable T3 draft (no hidden reasoning, tool output, or files).",
+    "access": "Switch to local T3 Code multi-model chat? New threads started through local T3 default to full-access permissions and do not inherit Dr. Claw native approval settings. Only available to the local primary account. Continue?"
   }
 }

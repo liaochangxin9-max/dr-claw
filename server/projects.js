@@ -19,10 +19,10 @@
  *
  * ## Project Discovery Strategy
  *
- * 1. **Claude Projects Discovery**:
- *    - Scan ~/.claude/projects/ directory for Claude project folders
- *    - Extract actual project path from .jsonl files (cwd field)
- *    - Fall back to decoded directory name if no sessions exist
+ * 1. **Explicit discovery**:
+ *    - Only manually registered projects appear in the sidebar.
+ *    - The discovery action reads real cwd values from Claude/Codex sessions.
+ *    - Project aliases share history by canonical workspace path, not by name.
  *
  * 2. **Cursor Sessions Discovery**:
  *    - For each KNOWN project (from Claude or manually added)
@@ -94,7 +94,7 @@ import { BUNDLED_SKILLS_DIR, collectAllSkillDirs, getUserSkillsDir } from './uti
 import { readSkillManifest, resolveProjectSkillStates } from './utils/skillDefaults.js';
 
 /**
- * Emitted when a background discovery pass changes the project set, so the
+ * Emitted when a background history sync changes registered sessions, so the
  * server can push a fresh list to connected clients. Background work must never
  * make an HTTP handler wait — see scheduleCodexProjectSync().
  */
@@ -109,8 +109,6 @@ const CURRENT_DEFAULT_WORKSPACES_ROOT = path.join(os.homedir(), 'dr-claw');
 const DELETED_PROJECTS_CONFIG_KEY = '_deletedProjects';
 
 let projectConfigMutationQueue = Promise.resolve();
-const _lastBootstrapByUser = new Map(); // userId -> timestamp
-const BOOTSTRAP_STALENESS_MS = 60_000; // Only re-scan legacy sources every 60 seconds
 
 function isProjectTrashed(projectInfo = null, dbEntry = null) {
   return Boolean(projectInfo?.trash?.trashedAt || dbEntry?.metadata?.trash?.trashedAt);
@@ -192,122 +190,99 @@ async function pathExists(targetPath) {
   }
 }
 
-async function bootstrapProjectsIndexFromLegacySources(config, projectDb, userId = null, visibleWorkspaceRoots = []) {
-  const candidateProjectNames = new Set(Object.keys(config).filter((key) => !key.startsWith('_')));
-  const claudeProjectsRoot = path.join(os.homedir(), '.claude', 'projects');
-
-  try {
-    const entries = await fs.readdir(claudeProjectsRoot, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        candidateProjectNames.add(entry.name);
-      }
-    }
-  } catch (error) {
-    if (error.code !== 'ENOENT') {
-      console.warn('[projects] Failed to read Claude projects for bootstrap:', error.message);
+// Keep registration separate from the session index. A CLI-generated project
+// ID can be lossy (e.g. several Chinese paths encoded as dashes); neither a
+// display name nor a guessed decoding is a reliable directory identity.
+async function groupProjectRecords(config, projectDb, userId) {
+  const records = new Map(projectDb.getAllProjects().map(row => [row.id, row]));
+  for (const [id, info] of Object.entries(config)) {
+    if (!id.startsWith('_') && !records.has(id) && (info?.originalPath || info?.path)) {
+      records.set(id, { id, path: info.originalPath || info.path });
     }
   }
 
-  let seededCount = 0;
+  const groups = new Map();
+  const blocked = new Set();
+  const foreign = new Set();
+  const rows = await mapWithConcurrency([...records.values()], 8, async row => {
+    const info = config[row.id];
+    const dir = row.path || info?.originalPath;
+    if (!dir || !path.isAbsolute(dir)) return null;
+    const owner = getProjectOwnerUserId(info, row);
+    const key = await normalizeComparablePath(dir);
+    return { ...row, key, path: dir, owner,
+      manual: Boolean(row.metadata?.manuallyAdded || info?.manuallyAdded),
+      hidden: isProjectTrashed(info, row) || isProjectSuppressed(row.id, config, info) };
+  });
 
-  for (const projectName of candidateProjectNames) {
-    const projectInfo = config[projectName];
-    if (isProjectSuppressed(projectName, config, projectInfo)) {
+  for (const row of rows) {
+    if (!row) continue;
+    if (userId && row.owner && row.owner !== userId) {
+      foreign.add(row.key);
+      blocked.add(row.key);
       continue;
     }
-
-    let projectPath = projectInfo?.originalPath || projectInfo?.path || null;
-    if (!projectPath) {
-      projectPath = await extractProjectDirectory(projectName);
-    }
-    if (!projectPath) {
-      continue;
-    }
-
-    const isManuallyAdded = Boolean(projectInfo?.manuallyAdded);
-    if (!isManuallyAdded && visibleWorkspaceRoots.length > 0 && !await isPathWithinWorkspaceRoots(projectPath, visibleWorkspaceRoots)) {
-      continue;
-    }
-
-    const existing = projectDb.getProjectById(projectName);
-    const ownerUserId = existing?.user_id ?? getProjectOwnerUserId(projectInfo, existing) ?? userId ?? null;
-    const metadata = { ...(existing?.metadata || {}) };
-
-    if (isManuallyAdded) {
-      metadata.manuallyAdded = true;
-    } else {
-      delete metadata.manuallyAdded;
-    }
-
-    if (projectInfo?.trash?.trashedAt) {
-      metadata.trash = {
-        ...projectInfo.trash,
-        ownerUserId: projectInfo.trash.ownerUserId ?? ownerUserId,
-      };
-    }
-
-    projectDb.upsertProject(
-      projectName,
-      ownerUserId,
-      existing?.display_name || projectInfo?.displayName || null,
-      projectPath,
-      existing?.is_starred || 0,
-      existing?.last_accessed || null,
-      Object.keys(metadata).length > 0 ? metadata : null,
-    );
-    seededCount += 1;
+    if (!groups.has(row.key)) groups.set(row.key, []);
+    groups.get(row.key).push(row);
+    if (row.hidden || (row.manual && (!userId || row.owner === userId))) blocked.add(row.key);
   }
-
-  return seededCount;
+  for (const info of Object.values(config[DELETED_PROJECTS_CONFIG_KEY] || {})) {
+    if (info?.originalPath) blocked.add(await normalizeComparablePath(info.originalPath));
+  }
+  return { groups, blocked, records, foreign };
 }
 
-const _bootstrapInFlightByUser = new Map(); // userKey -> Promise
-
-function getIndexedProjectsSignature(projectDb, userId) {
-  return JSON.stringify(projectDb.getAllProjects(userId || null).map((project) => [
-    project.id,
-    project.path,
-    project.display_name,
-    project.metadata ?? null,
-  ]));
+async function listRegisteredProjects(config, projectDb, userId) {
+  const { groups, records } = await groupProjectRecords(config, projectDb, userId);
+  const projects = [];
+  for (const [key, rows] of groups) {
+    const selected = rows.filter(row => row.manual && (!userId || row.owner === userId));
+    // Hide a trashed manual registration as a whole, including duplicate IDs.
+    if (!selected.length || selected.some(row => row.hidden)) continue;
+    const primary = selected.find(row => row.id === encodeProjectPath(row.path)) || selected[0];
+    const aliases = rows.filter(row => !row.hidden).map(row => row.id);
+    // The CLI adapters write new session metadata using the encoded path even
+    // when an existing project retained a historical ID.
+    const encoded = encodeProjectPath(primary.path);
+    if (!records.has(encoded) && !isProjectSuppressed(encoded, config)) aliases.push(encoded);
+    projects.push({ name: primary.id, path: primary.path, key, aliases, dbEntry: primary });
+  }
+  return projects;
 }
 
-// Run the legacy-source bootstrap at most once at a time per user. Resolves
-// when it has finished (never rejects) and emits 'projects-changed' when it
-// changed the indexed projects, so a caller that did not wait still sees them.
-function scheduleLegacyBootstrap(config, projectDb, userId = null, visibleWorkspaceRoots = []) {
-  const userKey = userId || '__anonymous__';
-  const inFlight = _bootstrapInFlightByUser.get(userKey);
-  if (inFlight) {
-    return inFlight;
+function sessionsForProjects(sessionDb, projects) {
+  const names = new Map();
+  for (const project of projects) {
+    for (const id of project.aliases) names.set(id, project.name);
   }
+  return sessionDb.getSessionsByProjects([...names.keys()]).map(row => ({
+    ...row, project_name: names.get(row.project_name)
+  }));
+}
 
-  let before = null;
-  try {
-    before = getIndexedProjectsSignature(projectDb, userId);
-  } catch (_) {}
-
-  const pending = bootstrapProjectsIndexFromLegacySources(config, projectDb, userId, visibleWorkspaceRoots)
-    .then(() => {
-      _lastBootstrapByUser.set(userKey, Date.now());
-      let after = null;
-      try {
-        after = getIndexedProjectsSignature(projectDb, userId);
-      } catch (_) {}
-      if (before !== after) {
-        projectsEvents.emit('projects-changed', { reason: 'legacy-bootstrap' });
-      }
-    })
-    .catch((error) => {
-      console.warn('[projects] Legacy project bootstrap failed:', error.message);
-    })
-    .finally(() => {
-      _bootstrapInFlightByUser.delete(userKey);
-    });
-
-  _bootstrapInFlightByUser.set(userKey, pending);
-  return pending;
+// Nothing found here is implicitly added, linked, or persisted as a project.
+async function discoverProjects(userId = null) {
+  const { projectDb } = await import('./database/db.js');
+  const config = await loadProjectConfig();
+  const { groups, blocked } = await groupProjectRecords(config, projectDb, userId);
+  const roots = await getVisibleWorkspaceRoots(config._workspacesRoot || null);
+  const paths = new Set();
+  for (const rows of groups.values()) {
+    for (const row of rows) if (!row.hidden) paths.add(row.path);
+  }
+  const [claude, codex] = await Promise.all([ensureClaudeDirIndex(), buildCodexSessionsIndex()]);
+  for (const entry of claude.values()) paths.add(entry.path);
+  for (const sessions of codex.values()) if (sessions[0]?.cwd) paths.add(sessions[0].cwd);
+  const candidates = new Map();
+  await mapWithConcurrency([...paths], 8, async dir => {
+    if (!path.isAbsolute(dir) || !await isPathWithinWorkspaceRoots(dir, roots)) return;
+    const stat = await fs.stat(dir).catch(() => null);
+    if (!stat?.isDirectory()) return;
+    const key = await normalizeComparablePath(dir);
+    if (blocked.has(key) || candidates.has(key)) return;
+    candidates.set(key, { name: encodeProjectPath(dir), path: dir, displayName: path.basename(dir) });
+  });
+  return [...candidates.values()].sort((left, right) => left.path.localeCompare(right.path));
 }
 
 /**
@@ -375,107 +350,40 @@ function collectCodexProjectCandidates(sessionsByProject = new Map()) {
   return Array.from(candidatesByProject.values());
 }
 
-const CODEX_SYNC_COOLDOWN_MS = 30_000;
-let lastCodexSyncTimestamp = 0;
-let codexSyncInFlight = null;
-let lastCodexSyncSignature = '';
-let lastBroadcastCodexSyncSignature = null;
-
-/**
- * Run the Codex discovery sync without blocking the caller.
- *
- * getProjects() answers from the project database, so it does not need the sync
- * to finish first — and it must not wait for it. The first sync after start-up
- * walks the whole ~/.codex/sessions tree, which can take many seconds on a heavy
- * user; awaiting it made the initial /api/projects request (and therefore the
- * whole UI) hang. Instead the sync runs in the background and emits
- * 'projects-changed' when it actually adds something, which the server
- * re-broadcasts so newly discovered projects appear without a manual refresh.
- */
-function scheduleCodexProjectSync(config, projectDb, userId = null, visibleWorkspaceRoots = []) {
-  if (codexSyncInFlight) {
-    return codexSyncInFlight;
+// Keep history current for registered paths only. Never create projects
+// from the Codex index. A different set of registrations bypasses cooldown.
+const codexSyncs = new Map();
+function scheduleCodexProjectSync(projects, userId) {
+  if (!projects.length) {
+    codexSyncs.delete(userId);
+    return;
   }
-
-  if (Date.now() - lastCodexSyncTimestamp < CODEX_SYNC_COOLDOWN_MS) {
-    return Promise.resolve(0);
-  }
-
-  codexSyncInFlight = syncDiscoveredProjectsFromCodexSessions(config, projectDb, userId, visibleWorkspaceRoots)
-    .then((syncedProjects) => {
-      // Only wake the UI when the sync actually changed something; otherwise a
-      // steady 30s cadence of no-op syncs would keep re-broadcasting an
-      // identical project list to every connected client. The signature covers
-      // session counts and newest activity per project, not just project names —
-      // a new Codex session inside an existing project changes the sidebar too.
-      if (lastCodexSyncSignature !== lastBroadcastCodexSyncSignature) {
-        lastBroadcastCodexSyncSignature = lastCodexSyncSignature;
-        projectsEvents.emit('projects-changed', { reason: 'codex-sync', syncedProjects });
-      }
-      return syncedProjects;
+  const key = JSON.stringify(projects.map(project => [project.name, project.key]));
+  const previous = codexSyncs.get(userId);
+  if (previous?.key === key && (previous.busy || Date.now() - previous.at < 30_000)) return;
+  const state = { key, busy: true };
+  codexSyncs.set(userId, state);
+  syncRegisteredCodexSessions(projects, () => codexSyncs.get(userId) === state)
+    .then(signature => {
+      state.signature = signature;
+      if (signature && signature !== previous?.signature) projectsEvents.emit('projects-changed', { reason: 'codex-sync' });
     })
-    .catch((error) => {
-      console.warn('[projects] Codex discovery sync failed:', error.message);
-      return 0;
-    })
-    .finally(() => {
-      codexSyncInFlight = null;
-    });
-
-  return codexSyncInFlight;
+    .catch(error => console.warn('[projects] Codex history sync failed:', error.message))
+    .finally(() => { state.at = Date.now(); state.busy = false; });
 }
 
-async function syncDiscoveredProjectsFromCodexSessions(config, projectDb, userId = null, visibleWorkspaceRoots = []) {
-  const now = Date.now();
-  if (now - lastCodexSyncTimestamp < CODEX_SYNC_COOLDOWN_MS) {
-    return 0;
-  }
-
-  const { sessionDb } = await import('./database/db.js');
+async function syncRegisteredCodexSessions(projects, isCurrent) {
+  const { sessionDb, db } = await import('./database/db.js');
   const discoveredSessions = await buildCodexSessionsIndex();
-  const candidates = collectCodexProjectCandidates(discoveredSessions);
-  let syncedProjects = 0;
+  if (!isCurrent() || !db.open) return '';
   const syncedProjectFingerprints = [];
-
-  for (const candidate of candidates) {
-    const { projectName, projectPath, sessions } = candidate;
-
-    if (!projectPath || !await pathExists(projectPath)) {
-      continue;
-    }
-
-    if (visibleWorkspaceRoots.length > 0 && !await isPathWithinWorkspaceRoots(projectPath, visibleWorkspaceRoots)) {
-      continue;
-    }
-
-    const projectInfo = config[projectName];
-    const existing = projectDb.getProjectById(projectName);
-    if (isProjectSuppressed(projectName, config, projectInfo) || isProjectTrashed(projectInfo, existing)) {
-      continue;
-    }
-
-    const ownerUserId = existing?.user_id ?? getProjectOwnerUserId(projectInfo, existing) ?? userId ?? null;
-    const metadata = { ...(existing?.metadata || {}) };
-
-    if (projectInfo?.trash?.trashedAt) {
-      metadata.trash = {
-        ...projectInfo.trash,
-        ownerUserId: projectInfo.trash.ownerUserId ?? ownerUserId,
-      };
-    }
-
-    projectDb.upsertProject(
-      projectName,
-      ownerUserId,
-      existing?.display_name || projectInfo?.displayName || null,
-      projectPath,
-      existing?.is_starred || 0,
-      existing?.last_accessed || null,
-      Object.keys(metadata).length > 0 ? metadata : null,
-    );
-
+  for (const { name: projectName, key, path: projectPath, aliases } of projects) {
+    const sessions = discoveredSessions.get(key);
+    if (!sessions?.length) continue;
     for (const session of sessions) {
-      sessionDb.upsertSessionFromSource(session.id, projectName, 'codex', {
+      const existing = sessionDb.getSessionById(session.id);
+      if (existing && !aliases.includes(existing.project_name)) continue;
+      sessionDb.upsertSessionFromSource(session.id, existing?.project_name || projectName, 'codex', {
         displayName: session.summary || session.name || 'Codex Session',
         lastActivity: session.lastActivity || new Date(),
         messageCount: session.messageCount || 0,
@@ -488,7 +396,6 @@ async function syncDiscoveredProjectsFromCodexSessions(config, projectDb, userId
       });
     }
 
-    syncedProjects += 1;
     // Track enough per-project detail that a new session inside an already
     // known project still registers as a change worth broadcasting.
     const newestActivity = sessions.reduce((newest, session) => {
@@ -498,9 +405,7 @@ async function syncDiscoveredProjectsFromCodexSessions(config, projectDb, userId
     syncedProjectFingerprints.push(`${projectName}:${sessions.length}:${newestActivity}`);
   }
 
-  lastCodexSyncSignature = syncedProjectFingerprints.sort().join('\n');
-  lastCodexSyncTimestamp = Date.now();
-  return syncedProjects;
+  return syncedProjectFingerprints.sort().join('\n');
 }
 
 function buildTrashEntry(projectName, projectInfo = null, dbEntry = null) {
@@ -996,12 +901,7 @@ async function generateDisplayName(projectName, actualProjectDir = null) {
     // Fall back to path-based naming if package.json doesn't exist or can't be read
   }
 
-  // If it starts with /, it's an absolute path
-  if (projectPath.startsWith('/')) {
-    const parts = projectPath.split('/').filter(Boolean);
-    // Return only the last folder name
-    return parts[parts.length - 1] || projectPath;
-  }
+  if (path.isAbsolute(projectPath)) return path.basename(projectPath) || projectPath;
 
   return projectPath;
 }
@@ -1035,6 +935,15 @@ async function computeProjectDirectory(projectName) {
     const originalPath = config[projectName].originalPath;
     projectDirectoryCache.set(projectName, originalPath);
     return originalPath;
+  }
+
+  // Older registrations made from a discovered row sometimes only updated
+  // SQLite. A CLI directory name cannot recover a Chinese workspace path.
+  const { projectDb } = await import('./database/db.js');
+  const registered = projectDb.getProjectById(projectName);
+  if (registered?.metadata?.manuallyAdded && registered.path) {
+    projectDirectoryCache.set(projectName, registered.path);
+    return registered.path;
   }
 
   const projectDir = path.join(os.homedir(), '.claude', 'projects', projectName);
@@ -1121,6 +1030,13 @@ async function computeProjectDirectory(projectName) {
   }
 }
 
+async function transcriptDirectory(filePath) {
+  const fold = await getClaudeCwdFoldCache().foldFile(filePath).catch(() => null);
+  // Keep the dominant cwd for transcripts that change directory mid-run.
+  const cwd = fold && [...fold.counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : null;
+}
+
 async function buildClaudeDirIndex() {
   const claudeProjectsRoot = path.join(os.homedir(), '.claude', 'projects');
   const index = new Map();
@@ -1132,24 +1048,36 @@ async function buildClaudeDirIndex() {
     return index;
   }
 
-  const directories = entries.filter((entry) => entry.isDirectory());
-  // Resolve a few directories at a time (I/O bound); results are applied in
-  // listing order so the index stays deterministic.
-  const resolvedPaths = await mapWithConcurrency(directories, 4, (entry) =>
-    extractProjectDirectory(entry.name).catch(() => null));
-
-  for (const [i, entry] of directories.entries()) {
-    const resolvedPath = resolvedPaths[i];
-    if (!resolvedPath) {
-      continue;
+  // The CLI can put two distinct Chinese project paths in a single directory.
+  // Index by the cwd recorded in each transcript, never by decoding a name.
+  const directories = entries.filter(entry => entry.isDirectory());
+  await mapWithConcurrency(directories, 4, async entry => {
+    const dir = path.join(claudeProjectsRoot, entry.name);
+    const files = await fs.readdir(dir).catch(() => []);
+    for (const file of files) {
+      if (!file.endsWith('.jsonl') || file.startsWith('agent-')) continue;
+      const filePath = path.join(dir, file);
+      const cwd = await transcriptDirectory(filePath);
+      if (!cwd) continue;
+      const key = await normalizeComparablePath(cwd);
+      if (!index.has(key)) index.set(key, { path: cwd, dirs: new Set(), files: new Set() });
+      const project = index.get(key);
+      project.dirs.add(entry.name);
+      project.files.add(filePath);
     }
-    const key = path.resolve(resolvedPath);
-    const dirNames = index.get(key) || [];
-    dirNames.push(entry.name);
-    index.set(key, dirNames);
-  }
+  });
 
   return index;
+}
+
+async function claudeFileMatches(filePath, projectPath) {
+  if (!projectPath) return false;
+  const index = await ensureClaudeDirIndex();
+  const key = await normalizeComparablePath(projectPath);
+  if (index.get(key)?.files.has(filePath)) return true;
+  // A transcript may have appeared after the index was populated.
+  const cwd = await transcriptDirectory(filePath);
+  return cwd && await normalizeComparablePath(cwd) === key;
 }
 
 // Resolve the Claude CLI session directories for a project. The CLI encodes the
@@ -1167,8 +1095,7 @@ async function resolveClaudeProjectDirs(projectName, projectPath = null, options
   const claudeProjectsRoot = path.join(os.homedir(), '.claude', 'projects');
   const dirNames = new Set();
 
-  // Projects discovered by scanning ~/.claude/projects are named after the
-  // directory itself, so a same-name directory always belongs to the project.
+  // Same-name directories are candidates; validate individual transcripts by cwd.
   if (projectName && await pathExists(path.join(claudeProjectsRoot, projectName))) {
     dirNames.add(projectName);
   }
@@ -1183,7 +1110,7 @@ async function resolveClaudeProjectDirs(projectName, projectPath = null, options
     || (projectName ? await extractProjectDirectory(projectName).catch(() => null) : null);
   if (resolvedPath) {
     const index = await ensureClaudeDirIndex();
-    for (const dirName of index.get(path.resolve(resolvedPath)) || []) {
+    for (const dirName of index.get(await normalizeComparablePath(resolvedPath))?.dirs || []) {
       dirNames.add(dirName);
     }
   }
@@ -1427,7 +1354,7 @@ async function reconcileClaudeSessionIndex(projectName, targetSessionId = null) 
     if (session) {
       const indexedSession = dbSessionMap.get(session.id) || null;
       if (await shouldRefreshIndexedSession('claude', indexedSession, session)) {
-        await reconcileIndexedSessionFromSource(projectName, 'claude', session, indexedSession, projectPath);
+        await reconcileIndexedSessionFromSource(indexedSession?.project_name || projectName, 'claude', session, indexedSession, projectPath);
       }
     }
 
@@ -1554,59 +1481,11 @@ async function getProjects(userId, progressCallback = null) {
 
   await migrateLegacyProjects(config, projectDb);
 
-  const visibleWorkspaceRoots = await getVisibleWorkspaceRoots(config._workspacesRoot || null);
-  let totalProjects = 0;
   let processedProjects = 0;
-
-  // Sync from legacy sources so CLI-created projects appear in the web UI.
-  // Only re-scan if the last bootstrap was more than 60 seconds ago to avoid
-  // O(N) filesystem walks on every getProjects() call. See #86.
-  const now = Date.now();
-  const userKey = userId || '__anonymous__';
-  if (now - (_lastBootstrapByUser.get(userKey) || 0) > BOOTSTRAP_STALENESS_MS) {
-    if (projectDb.getAllProjects(userId || null).length > 0) {
-      // The project database already has this user's projects (every launch
-      // after the first), so answer from it now and let the scan publish what
-      // it adds through 'projects-changed'. On a fresh database there is
-      // nothing to show yet, so that first call still waits for the scan.
-      scheduleLegacyBootstrap(config, projectDb, userId || null, visibleWorkspaceRoots);
-    } else {
-      await scheduleLegacyBootstrap(config, projectDb, userId || null, visibleWorkspaceRoots);
-    }
-  }
-  // Fire-and-forget: the response is built from the project database, so it must
-  // not wait on a filesystem walk of ~/.codex/sessions.
-  scheduleCodexProjectSync(config, projectDb, userId || null, visibleWorkspaceRoots);
-  const dbProjects = projectDb.getAllProjects(userId || null);
-
   try {
-    const visibleProjects = [];
-    for (const dbEntry of dbProjects) {
-      const projectInfo = config[dbEntry.id];
-      if (isProjectTrashed(projectInfo, dbEntry) || isProjectSuppressed(dbEntry.id, config, projectInfo)) {
-        continue;
-      }
-
-      const projectPath = dbEntry.path || projectInfo?.originalPath || null;
-      if (!projectPath) {
-        continue;
-      }
-
-      const isManuallyAdded = Boolean(dbEntry.metadata?.manuallyAdded || projectInfo?.manuallyAdded);
-      if (!isManuallyAdded && !await isPathWithinWorkspaceRoots(projectPath, visibleWorkspaceRoots)) {
-        console.log(`[projects] Skipping external DB project: ${dbEntry.id} at ${projectPath}`);
-        continue;
-      }
-
-      visibleProjects.push({
-        entry: { name: dbEntry.id },
-        actualProjectDir: projectPath,
-        dbEntry,
-      });
-    }
-
-    const projectNames = visibleProjects.map(({ entry }) => entry.name);
-    const indexedSessions = sessionDb.getSessionsByProjects(projectNames);
+    const visibleProjects = await listRegisteredProjects(config, projectDb, userId);
+    scheduleCodexProjectSync(visibleProjects, userId);
+    const indexedSessions = sessionsForProjects(sessionDb, visibleProjects);
     const sessionsByProject = new Map();
 
     for (const session of indexedSessions) {
@@ -1616,17 +1495,17 @@ async function getProjects(userId, progressCallback = null) {
       sessionsByProject.get(session.project_name).push(session);
     }
 
-    totalProjects = visibleProjects.length;
+    const totalProjects = visibleProjects.length;
 
-    const hydratedProjects = await mapWithConcurrency(visibleProjects, 6, async ({ entry, actualProjectDir, dbEntry }) => {
+    const hydratedProjects = await mapWithConcurrency(visibleProjects, 6, async ({ name, path: actualProjectDir, dbEntry }) => {
       processedProjects++;
 
       if (progressCallback) {
-        progressCallback({ phase: 'loading', current: processedProjects, total: totalProjects, currentProject: entry.name });
+        progressCallback({ phase: 'loading', current: processedProjects, total: totalProjects, currentProject: name });
       }
 
-      const projectInfo = config[entry.name];
-      const displayName = dbEntry?.display_name || projectInfo?.displayName || await generateDisplayName(entry.name, actualProjectDir);
+      const projectInfo = config[name];
+      const displayName = dbEntry?.display_name || projectInfo?.displayName || await generateDisplayName(name, actualProjectDir);
 
       let dirCreatedAt = dbEntry?.created_at;
       if (!dirCreatedAt) {
@@ -1637,7 +1516,8 @@ async function getProjects(userId, progressCallback = null) {
       }
 
       const project = {
-        name: entry.name,
+        name,
+        isManuallyAdded: true,
         path: actualProjectDir,
         displayName,
         fullPath: actualProjectDir,
@@ -1648,7 +1528,7 @@ async function getProjects(userId, progressCallback = null) {
         sessionMeta: { hasMore: false, total: 0 }
       };
 
-      const projectSessions = sessionsByProject.get(entry.name) || [];
+      const projectSessions = sessionsByProject.get(name) || [];
       const claudeSessions = projectSessions.filter((session) => session.provider === 'claude');
       const cursorSessions = projectSessions.filter((session) => session.provider === 'cursor');
       const codexSessions = projectSessions.filter((session) => session.provider === 'codex');
@@ -1733,7 +1613,9 @@ async function getSessions(projectName, limit = 5, offset = 0, userId = null) {
   const { sessionDb } = await import('./database/db.js');
 
   try {
-    const projectPath = await extractProjectDirectory(projectName).catch(() => null);
+    const registered = userId ? (await listSearchableProjects(userId)).find(p => p.aliases.includes(projectName)) : null;
+    if (userId && !registered) return { sessions: [], hasMore: false, total: 0 };
+    const projectPath = registered?.path || await extractProjectDirectory(projectName).catch(() => null);
     const projectDirs = await resolveClaudeProjectDirs(projectName, projectPath);
 
     // Collect session files from every directory the CLI may have used for this project
@@ -1749,7 +1631,7 @@ async function getSessions(projectName, limit = 5, offset = 0, userId = null) {
         throw err;
       }
       for (const file of files) {
-        if (file.endsWith('.jsonl') && !file.startsWith('agent-')) {
+        if (file.endsWith('.jsonl') && !file.startsWith('agent-') && await claudeFileMatches(path.join(projectDir, file), projectPath)) {
           jsonlFilePaths.push(path.join(projectDir, file));
         }
       }
@@ -1760,18 +1642,9 @@ async function getSessions(projectName, limit = 5, offset = 0, userId = null) {
       return { sessions: [], hasMore: false, total: 0 };
     }
 
-    // Fetch indexed sessions from database - filter by userId?
-    // Usually sessions inherit project ownership, but we store it anyway.
-    // Placeholder rows written at spawn time are keyed by dr-claw's own encoding
-    // of the project path, which can differ from the name of a directory-derived
-    // project — query both keys.
-    const dbSessions = [...sessionDb.getSessionsByProject(projectName)];
-    if (projectPath) {
-      const altProjectName = encodeProjectPath(projectPath);
-      if (altProjectName !== projectName) {
-        dbSessions.push(...sessionDb.getSessionsByProject(altProjectName));
-      }
-    }
+    // Preserve history indexed under prior project names and CLI spellings.
+    const aliases = registered?.aliases || [...new Set([projectName, ...(projectPath ? [encodeProjectPath(projectPath)] : [])])];
+    const dbSessions = sessionDb.getSessionsByProjects(aliases);
     const dbSessionMap = new Map(dbSessions.filter(s => s.provider === 'claude').map(s => [s.id, s]));
 
     // Sort files by modification time (newest first)
@@ -1877,7 +1750,7 @@ async function getSessions(projectName, limit = 5, offset = 0, userId = null) {
           return;
         }
 
-        await reconcileIndexedSessionFromSource(projectName, 'claude', session, indexedSession, projectPath);
+        await reconcileIndexedSessionFromSource(indexedSession?.project_name || projectName, 'claude', session, indexedSession, projectPath);
       })
     );
 
@@ -2278,6 +2151,16 @@ function nanoSessionJsonToMessages(data) {
 
 // Get messages for a specific session with pagination support
 async function getSessionMessages(projectName, sessionId, limit = null, offset = 0, provider = 'claude', userId = null) {
+  let registered;
+  if (userId) {
+    registered = (await listSearchableProjects(userId)).find(p => p.aliases.includes(projectName));
+    const { sessionDb } = await import('./database/db.js');
+    const session = sessionDb.getSessionById(sessionId);
+    if (!registered || (!session && provider !== 'claude') ||
+        (session && (!registered.aliases.includes(session.project_name) || session.provider !== provider))) {
+      throw new Error('Session not found in this project');
+    }
+  }
   console.log(`[DEBUG] getSessionMessages - project: ${projectName}, session: ${sessionId}, provider: ${provider}`);
   if (provider === 'gemini') {
     const geminiSessionFile = path.join(os.homedir(), '.gemini', 'sessions', `${sessionId}.jsonl`);
@@ -2544,7 +2427,8 @@ async function getSessionMessages(projectName, sessionId, limit = null, offset =
     }
   }
 
-  const projectDirs = await resolveClaudeProjectDirs(projectName, null, { sessionId });
+  const projectPath = registered?.path || await extractProjectDirectory(projectName).catch(() => null);
+  const projectDirs = await resolveClaudeProjectDirs(projectName, projectPath, { sessionId });
 
   try {
     const jsonlFilePaths = [];
@@ -2569,7 +2453,7 @@ async function getSessionMessages(projectName, sessionId, limit = null, offset =
           if (!agentFileMap.has(file)) {
             agentFileMap.set(file, path.join(projectDir, file));
           }
-        } else {
+        } else if (await claudeFileMatches(path.join(projectDir, file), projectPath)) {
           jsonlFilePaths.push(path.join(projectDir, file));
         }
       }
@@ -2921,7 +2805,8 @@ async function deleteProject(projectName, force = false, userId = null) {
       return true;
     }
 
-    const sessionCount = sessionDb.getSessionsByProject(projectName).length;
+    const registered = (await listRegisteredProjects(initialConfig, projectDb, userId)).find(p => p.name === projectName);
+    const sessionCount = sessionDb.getSessionsByProjects(registered?.aliases || [projectName]).length;
     let projectPath = initialProjectInfo?.path || initialProjectInfo?.originalPath || existing?.path || null;
     if (!projectPath) {
       projectPath = await extractProjectDirectory(projectName);
@@ -3029,7 +2914,7 @@ async function restoreProject(projectName, userId = null) {
     throw new Error('Project files are missing from the original path and cannot be restored');
   }
 
-  const nextMetadata = { ...(existing?.metadata || {}) };
+  const nextMetadata = { ...(existing?.metadata || {}), manuallyAdded: true };
   delete nextMetadata.trash;
 
   projectDb.upsertProject(
@@ -3045,6 +2930,7 @@ async function restoreProject(projectName, userId = null) {
   await mutateProjectConfig((nextConfig) => {
     const nextProjectInfo = {
       ...(nextConfig[projectName] || {}),
+      manuallyAdded: true,
       originalPath,
       ownerUserId,
     };
@@ -3114,6 +3000,11 @@ async function deleteTrashedProject(projectName, mode = 'logical', userId = null
     try {
       const projectDirs = await resolveClaudeProjectDirs(projectName, trashMeta.originalPath || null);
       for (const projectDir of projectDirs) {
+        // A CLI directory can contain transcripts from unrelated paths.
+        const files = (await fs.readdir(projectDir)).filter(name => name.endsWith('.jsonl') && !name.startsWith('agent-'));
+        const matches = await Promise.all(files.map(file =>
+          claudeFileMatches(path.join(projectDir, file), trashMeta.originalPath)));
+        if (!files.length || !matches.every(Boolean)) continue;
         await fs.rm(projectDir, { recursive: true, force: true });
       }
       invalidateClaudeDirIndex();
@@ -3306,59 +3197,43 @@ async function addProjectManually(projectPath, displayName = null, userId = null
 
   const projectName = encodeProjectPath(absolutePath);
 
-  // Check for existing project with the same path (any user or matching user).
-  // A single lookup handles both same-user exact match and cross-user dedup.
-  const existing = projectDb.getProjectByPath(absolutePath, userId);
-
-  if (existing) {
-    // Migrate legacy encoded IDs if needed
-    if (existing.id !== projectName) {
-      projectDb.migrateProjectIdentity(existing.id, projectName, absolutePath);
-    }
-
-    // If the existing record already belongs to this user, mark as manually
-    // added and return without creating a duplicate.
-    if (existing.user_id === userId || existing.user_id == null) {
-      // Preserve existing values while marking as manually added
-      const mergedMetadata = { ...(existing.metadata || {}), manuallyAdded: true };
-      projectDb.upsertProject(
-        projectName, userId,
-        displayName || existing.display_name,
-        absolutePath,
-        existing.is_starred || 0,
-        existing.last_accessed || new Date().toISOString(),
-        mergedMetadata,
-      );
-
-      return {
-        name: projectName,
-        path: absolutePath,
-        fullPath: absolutePath,
-        displayName: displayName || existing.display_name || await generateDisplayName(projectName, absolutePath),
-        isManuallyAdded: true,
-        createdAt: existing.created_at,
-        sessions: [],
-        cursorSessions: [],
-        alreadyExists: true,
-      };
-    }
+  const config = await loadProjectConfig();
+  const { groups, records, foreign } = await groupProjectRecords(config, projectDb, userId);
+  const key = await normalizeComparablePath(absolutePath);
+  const rows = groups.get(key) || [];
+  if (rows.some(row => row.hidden && row.manual)) {
+    throw Object.assign(new Error('Project is in the trash. Restore it before adding it again.'), {
+      code: 'PROJECT_TRASHED',
+    });
   }
-
-  const effectiveId = existing ? existing.id : projectName;
+  if (foreign.has(key) && !rows.some(row => row.owner === userId)) {
+    throw new Error('Project is unavailable for this user.');
+  }
+  const active = rows.filter(row => !row.hidden);
+  const existing = active.find(row => row.manual && row.id === projectName)
+    || active.find(row => row.manual)
+    || active.find(row => row.id === projectName)
+    || active[0];
+  const effectiveId = existing?.id || projectName;
+  if (!existing && records.has(effectiveId)) {
+    throw new Error('Project ID already exists. Check the project path or restore it from the trash.');
+  }
+  const owner = existing?.owner ?? userId ?? null;
 
   // Preserve existing values so the upsert doesn't silently clear them
   const preservedStarred = existing?.is_starred || 0;
   const mergedMetadata = { ...(existing?.metadata || {}), manuallyAdded: true };
   const preservedLastAccessed = existing?.last_accessed || new Date().toISOString();
 
-  projectDb.upsertProject(effectiveId, userId, displayName, absolutePath, preservedStarred, preservedLastAccessed, mergedMetadata);
+  projectDb.upsertProject(effectiveId, owner, displayName || existing?.display_name || null, absolutePath, preservedStarred, preservedLastAccessed, mergedMetadata);
 
   await mutateProjectConfig((config) => {
+    clearDeletedProjectMetadata(config, effectiveId);
     config[effectiveId] = {
       ...(config[effectiveId] || {}),
       manuallyAdded: true,
       originalPath: absolutePath,
-      ownerUserId: config[effectiveId]?.ownerUserId ?? userId ?? null,
+      ownerUserId: owner,
     };
 
     if (displayName) {
@@ -3366,7 +3241,13 @@ async function addProjectManually(projectPath, displayName = null, userId = null
     }
   });
 
-  await ensureProjectSkillLinks(absolutePath);
+  clearProjectDirectoryCache();
+  if (!existing?.manual) {
+    await ensureProjectSkillLinks(absolutePath);
+    // Import actual history only after explicit selection.
+    await getSessions(effectiveId, 0, 0, userId);
+    await getCodexSessions(absolutePath, { projectName: effectiveId, limit: 0, syncIndex: true });
+  }
 
   let dirCreatedAt = null;
   try {
@@ -3378,7 +3259,8 @@ async function addProjectManually(projectPath, displayName = null, userId = null
     name: effectiveId,
     path: absolutePath,
     fullPath: absolutePath,
-    displayName: displayName || await generateDisplayName(effectiveId, absolutePath),
+    displayName: displayName || existing?.display_name || await generateDisplayName(effectiveId, absolutePath),
+    alreadyExists: Boolean(existing),
     isManuallyAdded: true,
     createdAt: dirCreatedAt,
     sessions: [],
@@ -4524,21 +4406,18 @@ const CONTENT_SEARCH_CONCURRENCY = 4;
 /** The projects the sidebar lists for this user, as `{ name, path }`. */
 async function listSearchableProjects(userId = null) {
   const { projectDb } = await import('./database/db.js');
-  const config = await loadProjectConfig();
-  const visibleWorkspaceRoots = await getVisibleWorkspaceRoots(config._workspacesRoot || null);
-  const projects = [];
+  return listRegisteredProjects(await loadProjectConfig(), projectDb, userId);
+}
 
-  for (const dbEntry of projectDb.getAllProjects(userId || null)) {
-    const projectInfo = config[dbEntry.id];
-    if (isProjectTrashed(projectInfo, dbEntry) || isProjectSuppressed(dbEntry.id, config, projectInfo)) continue;
-    const projectPath = dbEntry.path || projectInfo?.originalPath || null;
-    if (!projectPath) continue;
-    const isManuallyAdded = Boolean(dbEntry.metadata?.manuallyAdded || projectInfo?.manuallyAdded);
-    if (!isManuallyAdded && !await isPathWithinWorkspaceRoots(projectPath, visibleWorkspaceRoots)) continue;
-    projects.push({ name: dbEntry.id, path: projectPath });
-  }
-
-  return projects;
+// Indexed sessions can keep a historical project ID after the sidebar groups
+// several IDs under a single directory. Do not rewrite the source record.
+async function isRegisteredSession(projectName, sessionId, userId) {
+  if (!userId) return false;
+  const { sessionDb } = await import('./database/db.js');
+  const session = sessionDb.getSessionById(sessionId);
+  if (!session) return false;
+  return (await listSearchableProjects(userId)).some(project =>
+    project.aliases.includes(projectName) && project.aliases.includes(session.project_name));
 }
 
 async function statMtime(filePath) {
@@ -4564,7 +4443,7 @@ async function collectContentSearchFiles(projects) {
     files.push(file);
   };
 
-  const indexed = sessionDb.getSessionsByProjects(projects.map((project) => project.name));
+  const indexed = sessionsForProjects(sessionDb, projects);
   const titles = new Map(indexed.map((session) => [`${session.provider}:${session.id}`, session.display_name || '']));
 
   await mapWithConcurrency(projects, 6, async (project) => {
@@ -4579,6 +4458,7 @@ async function collectContentSearchFiles(projects) {
       for (const name of names) {
         if (!name.endsWith('.jsonl') || name.startsWith('agent-')) continue;
         const filePath = path.join(dir, name);
+        if (!await claudeFileMatches(filePath, project.path)) continue;
         addFile({ provider: 'claude', projectName: project.name, filePath, sessionId: null, mtime: await statMtime(filePath) });
       }
     }
@@ -4884,6 +4764,9 @@ async function renameSession(projectName, sessionId, newSummary, provider = 'cla
 
 export {
   getProjects,
+  discoverProjects,
+  listSearchableProjects,
+  isRegisteredSession,
   getTrashedProjects,
   getSessions,
   getSessionMessages,

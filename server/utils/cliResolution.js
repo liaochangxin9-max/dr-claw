@@ -1,7 +1,13 @@
 import { spawn, spawnSync } from 'child_process';
+import crossSpawn from 'cross-spawn';
 
 function isCommandNotFoundExitCode(code) {
     return code === 127 || code === 9009;
+}
+
+function getProbeCommand(command, platform) {
+    // Windows overrides may already quote a path that contains spaces.
+    return platform === 'win32' ? command.replace(/^"(.*)"$/, '$1') : command;
 }
 
 /**
@@ -67,10 +73,11 @@ function getCliCommandCandidates({
 function isCommandAvailable(command, args = ['--help'], platform = process.platform) {
     if (!command) return false;
 
-    const result = spawnSync(command, args, {
+    // cross-spawn distinguishes cmd.exe's missing command status from a CLI that exits 1.
+    const spawnProbeSync = platform === 'win32' ? crossSpawn.sync : spawnSync;
+    const result = spawnProbeSync(getProbeCommand(command, platform), args, {
         stdio: 'ignore',
-        env: process.env,
-        shell: platform === 'win32'
+        env: process.env
     });
 
     return !result.error && !isCommandNotFoundExitCode(result.status);
@@ -88,15 +95,17 @@ function isCommandAvailable(command, args = ['--help'], platform = process.platf
  * @returns {Promise<boolean>} True when command can be spawned.
  */
 function checkCommandAvailable(command, args = ['--help'], { platform = process.platform, timeoutMs = 3000, env = process.env } = {}) {
+    if (!command) return Promise.resolve(false);
+
     return new Promise((resolve) => {
         let completed = false;
 
         let childProcess;
         try {
-            childProcess = spawn(command, args, {
+            const spawnProbe = platform === 'win32' ? crossSpawn : spawn;
+            childProcess = spawnProbe(getProbeCommand(command, platform), args, {
                 stdio: 'ignore',
-                env,
-                shell: platform === 'win32'
+                env
             });
         } catch {
             resolve(false);

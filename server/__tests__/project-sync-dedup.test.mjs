@@ -8,13 +8,15 @@ const originalUserProfile = process.env.USERPROFILE;
 const originalDatabasePath = process.env.DATABASE_PATH;
 
 let tempRoot = null;
+let loaded;
 
 async function loadTestModules() {
   vi.resetModules();
   const database = await import('../database/db.js');
   await database.initializeDatabase();
   const projects = await import('../projects.js');
-  return { projects, database };
+  loaded = { projects, database };
+  return loaded;
 }
 
 /** Create a test user and return its numeric id */
@@ -32,6 +34,9 @@ describe('project sync and dedup (PR #89)', () => {
   });
 
   afterEach(async () => {
+    await loaded?.projects.flushClaudeCwdCache();
+    if (loaded?.database.db.open) loaded.database.db.close();
+    loaded = undefined;
     vi.resetModules();
 
     if (originalHome === undefined) delete process.env.HOME;
@@ -146,26 +151,14 @@ describe('project sync and dedup (PR #89)', () => {
     });
   });
 
-  describe('bootstrap throttle', () => {
-    it('does not re-scan legacy sources within 60 seconds', async () => {
+  describe('manual registration', () => {
+    it('never upserts projects on repeat list requests', async () => {
       const { projects, database } = await loadTestModules();
-
-      // Set up minimal directory structure so getProjects doesn't error
-      await mkdir(path.join(tempRoot, 'dr-claw'), { recursive: true });
-      await mkdir(path.join(tempRoot, '.claude', 'projects'), { recursive: true });
-
-      // Spy on bootstrapProjectsIndexFromLegacySources via upsertProject call count
       const upsertSpy = vi.spyOn(database.projectDb, 'upsertProject');
 
       await projects.getProjects(null);
-      const callsAfterFirst = upsertSpy.mock.calls.length;
-
-      // Second call within 60s — bootstrap should be skipped
       await projects.getProjects(null);
-      const callsAfterSecond = upsertSpy.mock.calls.length;
-
-      // No additional upsertProject calls from bootstrap on second run
-      expect(callsAfterSecond).toBe(callsAfterFirst);
+      expect(upsertSpy).not.toHaveBeenCalled();
 
       upsertSpy.mockRestore();
     });

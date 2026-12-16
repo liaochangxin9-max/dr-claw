@@ -88,6 +88,7 @@ export const api = {
   // Protected endpoints
   // config endpoint removed - no longer needed (frontend uses window.location)
   projects: () => authenticatedFetch('/api/projects'),
+  discoverProjects: () => authenticatedFetch('/api/projects/discover'),
   trashedProjects: () => authenticatedFetch('/api/projects/trash'),
   settings: {
     autoResearchEmail: () => authenticatedFetch('/api/settings/auto-research-email'),
