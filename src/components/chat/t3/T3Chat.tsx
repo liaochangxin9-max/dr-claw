@@ -74,6 +74,8 @@ export default function T3Chat({
   // Overview state
   const [models, setModels] = useState<T3ModelOption[]>([]);
   const [chats, setChats] = useState<T3ChatSummary[]>([]);
+  const [showHiddenThreads, setShowHiddenThreads] = useState<boolean>(false);
+  const [hiddenThreadCount, setHiddenThreadCount] = useState<number>(0);
   const [available, setAvailable] = useState<boolean>(true);
   const [overviewLoaded, setOverviewLoaded] = useState<boolean>(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -271,9 +273,12 @@ export default function T3Chat({
     [clearPollTimer],
   );
 
+  const showHiddenRef = useRef<boolean>(false);
+  showHiddenRef.current = showHiddenThreads;
+
   const loadOverview = useCallback(
-    async (options: { selectInitial?: boolean; showLoading?: boolean } = {}) => {
-      const { selectInitial = false, showLoading = false } = options;
+    async (options: { selectInitial?: boolean; showLoading?: boolean; includeHidden?: boolean } = {}) => {
+      const { selectInitial = false, showLoading = false, includeHidden = showHiddenRef.current } = options;
       const targetProject = projectRef.current;
 
       abortOverviewFetch();
@@ -286,7 +291,7 @@ export default function T3Chat({
       }
 
       try {
-        const data = await fetchT3Overview(targetProject, controller.signal);
+        const data = await fetchT3Overview(targetProject, controller.signal, { includeHidden });
 
         if (
           !mountedRef.current ||
@@ -303,6 +308,7 @@ export default function T3Chat({
         modelsRef.current = data.models;
         setModels(data.models);
         setChats(data.chats);
+        setHiddenThreadCount((data.hiddenSubagentCount ?? 0) + (data.hiddenArchivedCount ?? 0));
         setAvailable(data.available);
         setOverviewError(data.error ?? null);
         setOverviewLoaded(true);
@@ -384,6 +390,8 @@ export default function T3Chat({
     setActiveChat(null);
     setModels([]);
     setChats([]);
+    setShowHiddenThreads(false);
+    setHiddenThreadCount(0);
     setAvailable(true);
     setOverviewLoaded(false);
     setOverviewError(null);
@@ -767,6 +775,13 @@ export default function T3Chat({
     strings,
   ]);
 
+  const handleToggleShowHidden = useCallback(() => {
+    const next = !showHiddenRef.current;
+    showHiddenRef.current = next;
+    setShowHiddenThreads(next);
+    void loadOverview({ selectInitial: false, showLoading: false, includeHidden: next });
+  }, [loadOverview]);
+
   const currentModelDef = useMemo(
     () => models.find((item) => item.model === selectedModel) || null,
     [models, selectedModel],
@@ -779,6 +794,9 @@ export default function T3Chat({
         models={models}
         activeChatId={activeChatId}
         activeChat={activeChat}
+        showHiddenThreads={showHiddenThreads}
+        hiddenThreadCount={hiddenThreadCount}
+        onToggleShowHidden={handleToggleShowHidden}
         selectedProvider={currentModelDef?.provider}
         selectedModel={selectedModel}
         quotaProviders={quotas.providers}

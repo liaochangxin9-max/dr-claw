@@ -161,6 +161,21 @@ function buildSafeEnv(baseEnv = process.env) {
   return env;
 }
 
+function parseJsonArray(rawStdout, label) {
+  const cleaned = rawStdout.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw createCliError(`${label} returned invalid JSON`, 'T3_CLI_INVALID_RESULT');
+  }
+  if (!Array.isArray(parsed)) {
+    throw createCliError(`${label} returned non-array JSON result`, 'T3_CLI_INVALID_RESULT');
+  }
+  return parsed;
+}
+
 function parseJsonObject(rawStdout, label) {
   const cleaned = rawStdout.replace(/^\uFEFF/, '').trim();
   if (!cleaned) {
@@ -562,6 +577,35 @@ export function createT3Cli(defaults = {}) {
       });
       const parsed = parseJsonObject(stdout, 't3 thread show');
       return validateShowResult(parsed, safeThreadId);
+    },
+
+    async list(projectPath, options = {}) {
+      const safePath = validateProjectPath(projectPath);
+      const args = ['thread', 'list', '--project', safePath, '--json'];
+      const stdout = await runT3Command({
+        args,
+        label: 't3 thread list',
+        timeoutMs: options.timeoutMs ?? defaultTimeoutMs,
+        maxOutputBytes: options.maxOutputBytes ?? defaultShowMaxOutputBytes,
+        spawnFn: getSpawn(),
+        baseEnv: options.env ?? defaults.env ?? process.env,
+      });
+      const rawItems = parseJsonArray(stdout, 't3 thread list');
+      return rawItems
+        .filter((item) => isPlainObject(item) && typeof (item.threadId || item.id) === 'string')
+        .map((item) => ({
+          threadId: String(item.threadId || item.id).trim(),
+          title: typeof item.title === 'string' ? item.title.trim() : '',
+          model: typeof item.model === 'string' ? item.model.trim() : '',
+          providerInstanceId: typeof item.providerInstanceId === 'string' ? item.providerInstanceId.trim() : '',
+          status: typeof item.status === 'string' ? item.status.trim() : 'unknown',
+          latestRunId: typeof item.latestRunId === 'string' ? item.latestRunId : null,
+          link: typeof item.link === 'string' ? item.link : null,
+          archived: Boolean(item.archived),
+          parentThreadId: typeof item.parentThreadId === 'string' && item.parentThreadId.trim() ? item.parentThreadId.trim() : null,
+          updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : (typeof item.createdAt === 'string' ? item.createdAt : ''),
+        }))
+        .filter((item) => SAFE_ID_RE.test(item.threadId));
     },
 
     async probe(options = {}) {

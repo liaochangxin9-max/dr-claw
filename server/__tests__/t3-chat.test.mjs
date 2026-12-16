@@ -158,3 +158,110 @@ it('clears the pending receipt when CLI fails before dispatch (missing binary)',
   // Conversation is not deadlocked after a pre-dispatch error.
   expect(await chats.send(scope, turn(models.codex, 'turn 2 retry'))).toMatchObject({ id });
 });
+
+it('merges existing T3 Code threads, filters subagent/archived by default, and continues them seamlessly', async () => {
+  const extThreadId = randomUUID();
+  const externalThreads = [
+    {
+      threadId: extThreadId,
+      title: 'T3 原生已有对话',
+      model: 'gemini-4-neon',
+      providerInstanceId: 'antigravity',
+      status: 'completed',
+      archived: false,
+      parentThreadId: null,
+      updatedAt: '2026-12-17T02:00:00Z',
+    },
+    {
+      threadId: randomUUID(),
+      title: '子代理子线程',
+      model: 'claude-sonnet-5-5',
+      providerInstanceId: 'claudeAgent',
+      status: 'completed',
+      archived: false,
+      parentThreadId: extThreadId,
+      updatedAt: '2026-12-17T01:50:00Z',
+    },
+    {
+      threadId: randomUUID(),
+      title: '已归档旧线程',
+      model: 'gpt-6.3-astra',
+      providerInstanceId: 'codex',
+      status: 'completed',
+      archived: true,
+      parentThreadId: null,
+      updatedAt: '2026-12-17T01:40:00Z',
+    },
+  ];
+  cli.list = vi.fn(async () => externalThreads);
+
+  // Default: top-level non-archived user chats only
+  const defaultList = await chats.listWithExternal(scope);
+  expect(defaultList.chats).toHaveLength(1);
+  expect(defaultList.chats[0]).toMatchObject({ id: extThreadId, title: 'T3 原生已有对话', source: 't3' });
+  expect(defaultList.hiddenSubagentCount).toBe(1);
+  expect(defaultList.hiddenArchivedCount).toBe(1);
+
+  // Include hidden: all 3 returned
+  const fullList = await chats.listWithExternal(scope, { includeSubagents: true, includeArchived: true });
+  expect(fullList.chats).toHaveLength(3);
+
+  // Opening an unowned arbitrary threadId is rejected
+  await expect(chats.get(scope, randomUUID())).rejects.toThrow(/not found/i);
+
+  // Opening the verified project T3 thread binds it and loads messages
+  thread.threadId = extThreadId;
+  thread.latestRunId = 'run-existing-1';
+  thread.providerInstanceId = 'antigravity';
+  thread.model = 'gemini-4-neon';
+  const opened = await chats.get(scope, extThreadId);
+  expect(opened.id).toBe(extThreadId);
+  expect(opened.latestRunId).toBe('run-existing-1');
+
+  // Continuing on the same T3 thread switches model and sends directly via cli.send (not cli.start)
+  const continued = await chats.send(scope, {
+    id: extThreadId,
+    requestId: randomUUID(),
+    text: '在浏览器接着聊',
+    model: models.claudeAgent,
+    effort: 'high',
+    previousRunId: 'run-existing-1',
+  });
+  expect(continued).toMatchObject({ id: extThreadId });
+  expect(cli.start).not.toHaveBeenCalled();
+  expect(cli.configure).toHaveBeenCalledWith(extThreadId, expect.objectContaining({ provider: 'claudeAgent' }));
+  expect(cli.send).toHaveBeenCalledWith(extThreadId, '在浏览器接着聊');
+});
+
+it('continues an existing T3 thread on an unlisted/future model without forcing configure or 400', async () => {
+  const futureThreadId = randomUUID();
+  cli.list = vi.fn(async () => [{
+    threadId: futureThreadId,
+    title: '未来新型号对话',
+    model: 'gpt-7-preview',
+    providerInstanceId: 'codex',
+    status: 'completed',
+    archived: false,
+    parentThreadId: null,
+    updatedAt: '2026-12-17T03:00:00Z',
+  }]);
+  thread.threadId = futureThreadId;
+  thread.latestRunId = 'run-future-1';
+  thread.providerInstanceId = 'codex';
+  thread.model = 'gpt-7-preview';
+
+  const opened = await chats.get(scope, futureThreadId);
+  expect(opened.model).toBe('gpt-7-preview');
+
+  const sent = await chats.send(scope, {
+    id: futureThreadId,
+    requestId: randomUUID(),
+    text: '不切模型直接续聊',
+    model: 'gpt-7-preview',
+    effort: opened.effort,
+    previousRunId: 'run-future-1',
+  });
+  expect(sent).toMatchObject({ id: futureThreadId });
+  expect(cli.configure).not.toHaveBeenCalled();
+  expect(cli.send).toHaveBeenCalledWith(futureThreadId, '不切模型直接续聊');
+});

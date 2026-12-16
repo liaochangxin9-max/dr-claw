@@ -20,12 +20,18 @@ export interface T3ChatSummary {
   updatedAt: string;
   model: string;
   effort: string;
+  source?: 'dr-claw' | 't3';
+  status?: string;
+  archived?: boolean;
+  isSubagent?: boolean;
 }
 
 export interface T3OverviewResponse {
   models: T3ModelOption[];
   chats: T3ChatSummary[];
   available: boolean;
+  hiddenSubagentCount?: number;
+  hiddenArchivedCount?: number;
   error?: string;
 }
 

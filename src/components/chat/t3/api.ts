@@ -64,10 +64,12 @@ function extractErrorMessage(payload: unknown, response: Response): string {
 export async function fetchT3Overview(
   projectName: string,
   signal?: AbortSignal,
+  options: { includeHidden?: boolean } = {},
 ): Promise<T3OverviewResponse> {
+  const qs = options.includeHidden ? '?includeSubagents=1&includeArchived=1' : '';
   let response: Response;
   try {
-    response = await authenticatedFetch(getT3ApiPrefix(projectName), {
+    response = await authenticatedFetch(`${getT3ApiPrefix(projectName)}${qs}`, {
       method: 'GET',
       signal,
     });
@@ -87,6 +89,8 @@ export async function fetchT3Overview(
     models: Array.isArray(data?.models) ? data.models : [],
     chats: Array.isArray(data?.chats) ? data.chats : [],
     available: Boolean(data?.available),
+    hiddenSubagentCount: typeof data?.hiddenSubagentCount === 'number' ? data.hiddenSubagentCount : 0,
+    hiddenArchivedCount: typeof data?.hiddenArchivedCount === 'number' ? data.hiddenArchivedCount : 0,
     error: typeof data?.error === 'string' && data.error.trim() ? data.error.trim() : undefined,
   };
 }

@@ -616,4 +616,53 @@ describe('t3Cli', () => {
       expect(spawnMock).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('list', () => {
+    it('calls t3 thread list --project <path> --json and normalizes thread summaries', async () => {
+      queueMockRun({
+        stdout: JSON.stringify([
+          {
+            threadId: '877d0862-6b5b-4113-af5b-975641bc2f38',
+            title: 'transport-adapt 改造方案',
+            model: 'gemini-4-neon',
+            providerInstanceId: 'antigravity',
+            status: 'completed',
+            archived: false,
+            parentThreadId: null,
+            updatedAt: '2026-12-16T18:00:00Z',
+          },
+          {
+            threadId: 'child-1',
+            title: '子代理任务',
+            model: 'claude-sonnet-5-5',
+            providerInstanceId: 'claudeAgent',
+            status: 'completed',
+            archived: false,
+            parentThreadId: '877d0862-6b5b-4113-af5b-975641bc2f38',
+            updatedAt: '2026-12-16T17:00:00Z',
+          },
+        ]),
+      });
+
+      const items = await t3Cli.list('D:\\workspace\\dr-claw');
+      expect(items).toHaveLength(2);
+      expect(items[0]).toMatchObject({
+        threadId: '877d0862-6b5b-4113-af5b-975641bc2f38',
+        title: 'transport-adapt 改造方案',
+        model: 'gemini-4-neon',
+        archived: false,
+        parentThreadId: null,
+      });
+      expect(items[1].parentThreadId).toBe('877d0862-6b5b-4113-af5b-975641bc2f38');
+      const [, args] = spawnMock.mock.calls[0];
+      expect(args).toEqual(['thread', 'list', '--project', 'D:\\workspace\\dr-claw', '--json']);
+    });
+
+    it('rejects non-array JSON from list', async () => {
+      queueMockRun({ stdout: JSON.stringify({ oops: true }) });
+      await expect(t3Cli.list('D:\\workspace\\dr-claw')).rejects.toMatchObject({
+        code: 'T3_CLI_INVALID_RESULT',
+      });
+    });
+  });
 });
