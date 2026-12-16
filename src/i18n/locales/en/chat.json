@@ -464,7 +464,14 @@
       "unreadHint": "Outputs stay unread until you open them from the review queue.",
       "closePreview": "Close preview",
       "openFile": "Open {{name}} in editor",
-      "openInEditor": "Open in Editor"
+      "openInEditor": "Open in Editor",
+      "download": "Download",
+      "officeBanner": "Extracted document preview. Download the original file for full layout.",
+      "officeBannerComments": "Extracted document preview ({{count}} comments). Download the original file for full layout.",
+      "tableView": "Table view",
+      "rawView": "Raw view",
+      "tableTruncated": "Showing first {{shown}} of {{total}} rows",
+      "binaryUnsupported": "Binary file preview is not supported directly. Use Download to open locally."
     }
   },
   "shell": {

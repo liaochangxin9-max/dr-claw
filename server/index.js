@@ -51,6 +51,7 @@ import { spawnGemini, abortGeminiSession, isGeminiSessionActive, getGeminiSessio
 import { queryOpenRouter, abortOpenRouterSession, isOpenRouterSessionActive, getOpenRouterSessionStartTime, getActiveOpenRouterSessions } from './openrouter.js';
 import { queryLocalGPU, abortLocalGPUSession, isLocalGPUSessionActive, getLocalGPUSessionStartTime, getActiveLocalGPUSessions } from './local-gpu.js';
 import { spawnNanoClaudeCode, abortNanoClaudeCodeSession, isNanoClaudeCodeSessionActive, getNanoClaudeCodeSessionStartTime, getActiveNanoClaudeCodeSessions } from './nano-claude-code.js';
+import { extractOfficePreview, isOfficePreviewExtension } from './utils/officePreview.js';
 import gitRoutes from './routes/git.js';
 import authRoutes from './routes/auth.js';
 import mcpRoutes from './routes/mcp.js';
@@ -1124,6 +1125,53 @@ app.get('/api/projects/:projectName/file', authenticateToken, async (req, res) =
         } else {
             console.error('Error reading file:', error);
             res.status(500).json({ error: error.message });
+        }
+    }
+});
+
+// Structured preview endpoint for Office documents (.docx / .pptx / .xlsx)
+app.get('/api/projects/:projectName/file-preview', authenticateToken, async (req, res) => {
+    try {
+        const { projectName } = req.params;
+        const { filePath } = req.query;
+
+        if (!filePath) {
+            return res.status(400).json({ error: 'Invalid file path' });
+        }
+
+        const projectRoot = await extractProjectDirectory(projectName).catch(() => null);
+        if (!projectRoot) {
+            return res.status(404).json({ error: 'Project not found' });
+        }
+
+        const result = await resolveProjectFilePath(projectRoot, filePath);
+        if (result.candidates) {
+            return res.status(400).json({ error: 'Ambiguous file path', candidates: result.candidates });
+        }
+        const resolved = result.resolved;
+        const normalizedRoot = path.resolve(projectRoot) + path.sep;
+        if (!resolved.startsWith(normalizedRoot)) {
+            return res.status(403).json({ error: 'Path must be under project root' });
+        }
+
+        if (!isOfficePreviewExtension(resolved)) {
+            return res.status(415).json({ error: 'Unsupported preview format' });
+        }
+
+        const preview = await extractOfficePreview(resolved);
+        res.json({ ...preview, path: resolved });
+    } catch (error) {
+        if (error.code === 'ENOENT') {
+            res.status(404).json({ error: 'File not found' });
+        } else if (error.code === 'EACCES') {
+            res.status(403).json({ error: 'Permission denied' });
+        } else if (error.code === 'FILE_TOO_LARGE') {
+            res.status(413).json({ error: error.message });
+        } else if (error.code === 'UNSUPPORTED_FORMAT') {
+            res.status(415).json({ error: error.message });
+        } else {
+            console.error('Error extracting office preview:', error);
+            res.status(500).json({ error: error.message || 'Failed to extract preview' });
         }
     }
 });
