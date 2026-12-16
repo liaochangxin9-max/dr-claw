@@ -261,33 +261,68 @@ async function resolvePythonRuntime(options = {}) {
 // ---------------------------------------------------------------------------
 // Source Registry
 // ---------------------------------------------------------------------------
+const DEFAULT_TRANSPORT_DOMAINS = {
+  'Public Transit & Rail': {
+    keywords: ['public transit', 'bus', 'metro', 'urban rail', 'feeder bus', 'transit network', 'bus rapid transit'],
+    arxiv_categories: ['math.OC', 'cs.SY', 'physics.soc-ph'],
+    priority: 5,
+  },
+  'Transit Scheduling & Operations': {
+    keywords: ['timetabling', 'headway', 'dispatching', 'bus bunching', 'stop spacing', 'demand-responsive transit', 'DRT'],
+    arxiv_categories: ['math.OC', 'cs.SY', 'cs.AI'],
+    priority: 5,
+  },
+  'Traffic Flow & Shared Mobility': {
+    keywords: ['traffic flow', 'ride-sourcing', 'shared mobility', 'multimodal', 'travel demand', 'congestion pricing'],
+    arxiv_categories: ['physics.soc-ph', 'stat.AP', 'cs.LG'],
+    priority: 4,
+  },
+  'Transport Optimization & OR': {
+    keywords: ['vehicle routing', 'network design', 'equilibrium', 'bi-level', 'stochastic optimization', 'reinforcement learning'],
+    arxiv_categories: ['math.OC', 'cs.AI', 'cs.LG'],
+    priority: 4,
+  },
+};
+
+const DEFAULT_TRANSPORT_JOURNAL_ISSNS = [
+  '0041-1655 | Transportation Science',
+  '0965-8564 | Transportation Research Part A',
+  '0191-2615 | Transportation Research Part B',
+  '0968-090X | Transportation Research Part C',
+  '1361-9209 | Transportation Research Part D',
+  '1366-5545 | Transportation Research Part E',
+  '1524-9050 | IEEE T-ITS',
+  '2324-9935 | Transportmetrica A',
+  '2168-0566 | Transportmetrica B',
+  '1866-749X | Public Transport',
+  '1077-291X | Journal of Public Transportation',
+].join('\n');
+
 const SOURCE_REGISTRY = {
+  transport_journals: {
+    label: '交通顶刊 (OpenAlex)',
+    script: 'research-news/search_transport_journals.py',
+    configFile: 'news-config-transport-journals.json',
+    resultsFile: 'news-results-transport-journals.json',
+    defaultConfig: {
+      research_domains: DEFAULT_TRANSPORT_DOMAINS,
+      top_n: 15,
+      lookback_days: 90,
+      max_results: 150,
+      journals: DEFAULT_TRANSPORT_JOURNAL_ISSNS,
+    },
+    requiresCredentials: false,
+  },
   arxiv: {
     label: 'arXiv',
     script: 'research-news/search_arxiv.py',
     configFile: 'news-config-arxiv.json',
     resultsFile: 'news-results-arxiv.json',
     defaultConfig: {
-      research_domains: {
-        'Large Language Models': {
-          keywords: ['large language model', 'LLM', 'transformer', 'foundation model'],
-          arxiv_categories: ['cs.AI', 'cs.LG', 'cs.CL'],
-          priority: 5,
-        },
-        'Multimodal': {
-          keywords: ['vision-language', 'multimodal', 'image-text', 'visual'],
-          arxiv_categories: ['cs.CV', 'cs.MM', 'cs.CL'],
-          priority: 4,
-        },
-        'AI Agents': {
-          keywords: ['agent', 'multi-agent', 'orchestration', 'autonomous', 'planning'],
-          arxiv_categories: ['cs.AI', 'cs.MA', 'cs.RO'],
-          priority: 4,
-        },
-      },
-      top_n: 10,
+      research_domains: DEFAULT_TRANSPORT_DOMAINS,
+      top_n: 12,
       max_results: 200,
-      categories: 'cs.AI,cs.LG,cs.CL,cs.CV,cs.MM,cs.MA,cs.RO',
+      categories: 'math.OC,cs.SY,physics.soc-ph,stat.AP,cs.AI,cs.LG',
     },
     requiresCredentials: false,
   },
@@ -316,14 +351,14 @@ const SOURCE_REGISTRY = {
     resultsFile: 'news-results-x.json',
     defaultConfig: {
       research_domains: {
-        'Large Language Models': {
-          keywords: ['large language model', 'LLM', 'transformer', 'foundation model'],
+        'Public Transit & Transport': {
+          keywords: ['public transit', 'transportation research', 'urban rail', 'traffic optimization', 'mobility'],
           arxiv_categories: [],
           priority: 5,
         },
       },
       top_n: 10,
-      queries: 'LLM,AI agents,foundation model',
+      queries: 'public transit,transportation research,traffic optimization',
       accounts: '',
     },
     requiresCredentials: false,
@@ -335,14 +370,14 @@ const SOURCE_REGISTRY = {
     resultsFile: 'news-results-xiaohongshu.json',
     defaultConfig: {
       research_domains: {
-        'Large Language Models': {
-          keywords: ['大模型', 'LLM', 'AI', '人工智能'],
+        '公共交通与交通工程': {
+          keywords: ['公共交通', '轨道交通', '交通工程', '运筹优化', '交通论文'],
           arxiv_categories: [],
           priority: 5,
         },
       },
       top_n: 10,
-      keywords: '大模型,AI论文,人工智能',
+      keywords: '公共交通,轨道交通,交通工程论文,运筹优化',
     },
     requiresCredentials: false,
   },
@@ -353,13 +388,13 @@ const SOURCE_REGISTRY = {
     resultsFile: 'news-results-github.json',
     defaultConfig: {
       research_domains: {
-        'Large Language Models': {
-          keywords: ['llm', 'large language model', 'transformer', 'foundation model'],
+        'Transit & Traffic Modeling': {
+          keywords: ['public transit', 'gtfs', 'sumo', 'matsim', 'traffic simulation', 'transit network'],
           arxiv_categories: [],
           priority: 5,
         },
-        'AI Agents': {
-          keywords: ['agent', 'autonomous', 'multi-agent', 'orchestration'],
+        'Routing & Scheduling OR': {
+          keywords: ['vehicle routing', 'timetabling', 'dispatching', 'operations research', 'optimization'],
           arxiv_categories: [],
           priority: 4,
         },
@@ -575,9 +610,19 @@ async function handleSearch(sourceName, req, res) {
     }
     args.push('--output', resultsPath, '--top-n', String(topN));
 
+    if (sourceName === 'transport_journals') {
+      const lookbackDays = Number.isFinite(config.lookback_days) && config.lookback_days > 0
+        ? config.lookback_days
+        : 90;
+      const maxResults = Number.isFinite(config.max_results) && config.max_results > 0
+        ? config.max_results
+        : 150;
+      args.push('--lookback-days', String(lookbackDays), '--max-results', String(maxResults));
+    }
+
     if (sourceName === 'arxiv') {
       const maxResults = config.max_results || 200;
-      const categories = config.categories || 'cs.AI,cs.LG,cs.CL,cs.CV,cs.MM,cs.MA,cs.RO';
+      const categories = config.categories || 'math.OC,cs.SY,physics.soc-ph,stat.AP,cs.AI,cs.LG';
       args.push('--max-results', String(maxResults), '--categories', categories);
     }
 

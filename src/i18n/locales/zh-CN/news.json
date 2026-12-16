@@ -2,9 +2,11 @@
   "hero": {
     "badge": "研究资讯",
     "title": "研究动态",
-    "description": "发现来自 arXiv、HuggingFace、GitHub、微信公众号、X 和小红书的最新内容 — 自动按相关性、时效性、热度和质量评分。"
+    "description": "追踪交通顶刊（OpenAlex 公开免费接口）、arXiv、GitHub、微信公众号、X 与小红书的最新研究动态 — 全程本地规则打分，不消耗任何大模型额度。"
   },
   "sources": {
+    "transportJournals": "交通顶刊",
+    "transportJournalsFeed": "交通与公交顶刊（OpenAlex · 0 额度）",
     "arxiv": "arXiv",
     "huggingface": "HuggingFace",
     "huggingfaceFeed": "HF Hub & 每日论文",
@@ -60,6 +62,15 @@
   },
   "setup": {
     "title": "设置指南",
+    "transport_journals": {
+      "steps": [
+        "本来源通过 OpenAlex 免费公开学术接口按期刊 ISSN 抓取，无需 API Key，不消耗任何模型额度",
+        "已默认内置 TS、TR-A/B/C/D/E、IEEE T-ITS、Transportmetrica A/B、Public Transport 等核心交通期刊",
+        "点击「设置」可增删关注的期刊 ISSN、回溯天数，以及公交/轨道/运筹关键词",
+        "点击「开始搜索」即可获取并按相关性自动打分"
+      ],
+      "note": "全程本地关键词与时效性评分，0 token 消耗。"
+    },
     "arxiv": {
       "steps": [
         "点击「设置」配置您的研究领域和关键词",
@@ -118,6 +129,11 @@
     "poweredBy": "技术支持"
   },
   "settings": {
+    "transportJournalsTitle": "交通顶刊设置（OpenAlex）",
+    "transportJournalsIssns": "期刊 ISSN 列表",
+    "transportJournalsIssnsHelp": "每行一条（格式：ISSN | 期刊名，例如 0041-1655 | Transportation Science）。留空将使用默认交通核心期刊。",
+    "transportJournalsLookback": "回溯天数",
+    "maxResults": "最大扫描篇数",
     "arxivTitle": "arXiv 设置",
     "huggingfaceTitle": "HuggingFace 设置",
     "githubTitle": "GitHub 设置",

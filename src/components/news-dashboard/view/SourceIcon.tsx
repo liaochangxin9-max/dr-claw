@@ -1,6 +1,7 @@
+import { BookOpenCheck } from 'lucide-react';
 import type { NewsSourceKey } from './useNewsDashboardData';
 
-const SOURCE_ICONS: Record<NewsSourceKey, { light: string; dark?: string }> = {
+const SOURCE_ICONS: Partial<Record<NewsSourceKey, { light: string; dark?: string }>> = {
   arxiv: { light: '/icons/news/arxiv.svg' },
   huggingface: { light: '/icons/news/huggingface.svg' },
   github: { light: '/icons/news/github.svg', dark: '/icons/news/github-white.svg' },
@@ -14,7 +15,13 @@ const SOURCE_ICONS: Record<NewsSourceKey, { light: string; dark?: string }> = {
  * @param inverted - Force the dark/white variant (e.g. when on a colored active button background)
  */
 export default function SourceIcon({ sourceKey, className, inverted }: { sourceKey: NewsSourceKey; className?: string; inverted?: boolean }) {
+  if (sourceKey === 'transport_journals') {
+    return <BookOpenCheck className={className} />;
+  }
   const icon = SOURCE_ICONS[sourceKey];
+  if (!icon) {
+    return <BookOpenCheck className={className} />;
+  }
 
   if (icon.dark) {
     if (inverted) {
