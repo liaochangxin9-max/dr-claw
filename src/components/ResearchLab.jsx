@@ -23,6 +23,7 @@ import JsonTreeViewer from './JsonTreeViewer';
 import LazyLoadBoundary from './LazyLoadBoundary';
 import lazyWithRetry from '../utils/lazyWithRetry';
 import { IS_PLATFORM } from '../constants/config';
+import { launchBoardTask } from './research-lab/boardTaskLaunch';
 
 const T3TaskOrchestrator = lazyWithRetry(() => import('./research-lab/T3TaskOrchestrator'));
 const t3Enabled = !IS_PLATFORM && import.meta.env.VITE_DR_CLAW_T3_ENABLED !== '0';
@@ -826,7 +827,7 @@ function StageSection({ title, icon: Icon, badgeClass, expanded, onToggle, child
   );
 }
 
-function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, projectName, onTaskUpdated, loadError = false, compact = false }) {
+function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, onStartTask, projectName, onTaskUpdated, loadError = false, compact = false }) {
   const { t } = useTranslation('common');
   const [boardCollapsed, setBoardCollapsed] = useState(compact);
   const [openStages, setOpenStages] = useState({});
@@ -1253,7 +1254,7 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, projectName, on
                                         <Trash2 className="w-3 h-3" />
                                       </button>
                                     </div>
-                                    {isFirstPendingTask && onNavigateToChat && (
+                                    {isFirstPendingTask && (onStartTask || onNavigateToChat) && (
                                       <div className="mt-0.5 inline-flex flex-wrap items-center gap-2">
                                         <span className="text-xs px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 ">
                                           {t('researchLabTaskBoard.next')}
@@ -1261,7 +1262,7 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, projectName, on
                                         <Button
                                           size="sm"
                                           className="h-7 px-2.5 text-xs font-semibold text-primary-foreground bg-primary         transition-colors"
-                                          onClick={() => onNavigateToChat()}
+                                          onClick={() => launchBoardTask(task, { onStartTask, onNavigateToChat })}
                                         >
                                           <Sparkles className="w-3 h-3 mr-1.5" />
                                           <MessageSquare className="w-3 h-3 mr-1" />
@@ -2991,6 +2992,7 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
                 isLoading={tasksLoading}
                 loadError={loadErrors.includes('tasks')}
                 onNavigateToChat={onNavigateToChat}
+                onStartTask={onStartTask}
                 projectName={projectName}
                 onTaskUpdated={loadData}
                 compact={compact}
