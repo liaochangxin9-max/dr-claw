@@ -17,6 +17,7 @@ import type { Project, ProjectSession } from '../../../types/app';
 import type { ResearchTaskDraft } from '../../chat/types/types';
 import type { Reference } from '../../references/types';
 import { queueSkillCommandDraft } from '../../../utils/skillCommandDraft';
+import { subscribeOpenT3Chat } from '../../chat/t3/t3Events';
 
 const ChatInterface = lazyWithRetry(() => import('../../chat/view/ChatInterface'));
 const SkillsDashboard = lazyWithRetry(() => import('../../SkillsDashboard'));
@@ -102,6 +103,13 @@ function MainContent({
   const consumeResearchTaskDraft = useCallback(() => setResearchTaskDraft(null), []);
   const [pendingT3Chat, setPendingT3Chat] = useState<{ projectName: string; chatId: string; nonce: number } | null>(null);
   const consumePendingT3Chat = useCallback(() => setPendingT3Chat(null), []);
+
+  useEffect(() => {
+    return subscribeOpenT3Chat(({ projectName, chatId }) => {
+      setPendingT3Chat({ projectName, chatId, nonce: Date.now() });
+      setActiveTab('chat');
+    });
+  }, [setActiveTab]);
 
   const handleActivateBlankTab = useCallback(() => {
     if (selectedProject && onNewSession) {

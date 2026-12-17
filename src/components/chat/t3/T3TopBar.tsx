@@ -5,8 +5,10 @@ import {
   ChevronDown,
   ExternalLink,
   MessageSquarePlus,
+  Pin,
   RefreshCw,
 } from 'lucide-react';
+import { readPreferT3Chat, writePreferT3Chat } from './t3Events';
 import type { T3Strings } from './i18n';
 import T3QuotaPopover from './T3QuotaPopover';
 import type { ProviderUsageEntry } from './useModelQuotas';
@@ -90,8 +92,15 @@ export default function T3TopBar({
   onExit,
 }: T3TopBarProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [preferDefault, setPreferDefault] = useState<boolean>(() => readPreferT3Chat());
   const dropdownRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
+
+  const handleTogglePreferDefault = () => {
+    const next = !preferDefault;
+    setPreferDefault(next);
+    writePreferT3Chat(next);
+  };
 
   useEffect(() => {
     if (!historyOpen) return;
@@ -327,6 +336,21 @@ export default function T3TopBar({
             <span className="hidden sm:inline">{strings.openInT3Short}</span>
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={handleTogglePreferDefault}
+          aria-pressed={preferDefault}
+          title={preferDefault ? strings.defaultT3OnHint : strings.defaultT3OffHint}
+          className={`inline-flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
+            preferDefault
+              ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
+              : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'
+          }`}
+        >
+          <Pin className={`h-3.5 w-3.5 shrink-0 ${preferDefault ? 'fill-current' : ''}`} />
+          <span className="hidden lg:inline">{preferDefault ? strings.defaultT3Active : strings.defaultT3Label}</span>
+        </button>
 
         <button
           type="button"

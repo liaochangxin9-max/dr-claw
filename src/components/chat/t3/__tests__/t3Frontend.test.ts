@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { t3Excerpt } from '../../t3Entry';
 import { buildT3Strings } from '../i18n';
 import { collectProjectFilePaths } from '../T3Composer';
+import {
+  dispatchOpenT3Chat,
+  readPreferT3Chat,
+  subscribeOpenT3Chat,
+  writePreferT3Chat,
+} from '../t3Events';
 import {
   MAX_ATTACHMENT_BYTES,
   composeTurnText,
@@ -160,5 +166,34 @@ describe('T3 status & link helpers', () => {
       { name: '.gitignore', type: 'file' },
     ]);
     expect(paths).toEqual(['03_论文版本/当前稿.docx', '决策记录.tsv']);
+  });
+
+  it('dispatches open-T3-chat events and persists prefer-T3 flag safely', () => {
+    const store = new Map<string, string>();
+    const fakeWindow = Object.assign(new EventTarget(), {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => void store.set(key, value),
+        removeItem: (key: string) => void store.delete(key),
+      },
+    });
+    vi.stubGlobal('window', fakeWindow);
+    try {
+    const received: Array<{ projectName: string; chatId: string }> = [];
+    const unsubscribe = subscribeOpenT3Chat((detail) => received.push(detail));
+    dispatchOpenT3Chat('demo-project', 't3-thread-1');
+    unsubscribe();
+    dispatchOpenT3Chat('demo-project', 't3-thread-2');
+    expect(received).toEqual([{ projectName: 'demo-project', chatId: 't3-thread-1' }]);
+
+    writePreferT3Chat(false);
+    expect(readPreferT3Chat()).toBe(false);
+    writePreferT3Chat(true);
+    expect(readPreferT3Chat()).toBe(true);
+    writePreferT3Chat(false);
+    expect(readPreferT3Chat()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

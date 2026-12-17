@@ -32,6 +32,7 @@ import LazyLoadBoundary from '../../LazyLoadBoundary';
 import lazyWithRetry from '../../../utils/lazyWithRetry';
 import { IS_PLATFORM } from '../../../constants/config';
 import { t3Excerpt } from '../t3Entry';
+import { readPreferT3Chat } from '../t3/t3Events';
 import { BINARY_NON_EDITABLE_EXTENSIONS, getFileExtension } from '../utils/fileExtensions';
 
 const CodeEditor = lazyWithRetry(() => import('../../CodeEditor'));
@@ -130,7 +131,9 @@ function ChatInterface({
   const mobileToolsTrigger = useRef<HTMLButtonElement>(null);
   const [isShellEditPromptOpen, setIsShellEditPromptOpen] = useState(false);
   const [editingFile, setEditingFile] = useState<EditingFile | null>(null);
-  const [t3, setT3] = useState<{ initialText: string; initialChatId?: string; task?: { text: string } } | null>(null);
+  const [t3, setT3] = useState<{ initialText: string; initialChatId?: string; task?: { text: string } } | null>(() =>
+    t3Enabled && !selectedSession && readPreferT3Chat() ? { initialText: '' } : null,
+  );
 
   const handleFileOpen = useCallback((filePath: string, diffInfo?: unknown) => {
     const root = selectedProject?.fullPath || selectedProject?.path || '';
@@ -664,7 +667,11 @@ function ChatInterface({
 
   useEffect(() => {
     setEditingFile(null);
-    setT3(null);
+    if (t3Enabled && !selectedSession?.id && readPreferT3Chat()) {
+      setT3({ initialText: '' });
+    } else {
+      setT3(null);
+    }
   }, [selectedSession?.id, selectedProject?.name]);
 
   const confirmT3Access = useCallback(() => {
