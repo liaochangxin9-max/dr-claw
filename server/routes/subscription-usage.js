@@ -6,8 +6,10 @@ import {
 } from './cli-auth.js';
 import {
   buildSubscriptionUsageSummary,
+  probeAntigravityUsage,
   probeClaudePlanUsage,
   readLatestCodexRateLimits,
+  readLiveCodexRateLimits,
 } from '../utils/subscriptionUsage.js';
 
 const router = express.Router();
@@ -34,7 +36,9 @@ function computeSummary() {
     checkCodexAuth: checkCodexCredentials,
     checkGeminiAuth: checkGeminiCredentials,
     probeClaude: () => probeClaudePlanUsage(),
-    readCodexSnapshot: () => readLatestCodexRateLimits(),
+    // Live numbers first (as T3 Code does); the newest session log otherwise.
+    readCodexSnapshot: async () => (await readLiveCodexRateLimits()) ?? readLatestCodexRateLimits(),
+    probeAntigravity: () => probeAntigravityUsage(),
   });
 }
 

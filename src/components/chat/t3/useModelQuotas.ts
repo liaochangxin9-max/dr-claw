@@ -8,6 +8,8 @@ export interface UsageWindow {
   remainingPercent: number | null;
   resetsAt: string | null;
   resetSinceObserved: boolean;
+  /** Antigravity only: which model group the window belongs to. */
+  group?: 'gemini' | 'thirdParty';
 }
 
 export interface ProviderUsageEntry {
@@ -38,7 +40,11 @@ let sharedCache: { at: number; providers: ProviderUsageEntry[] } | null = null;
 let sharedInFlight: Promise<ProviderUsageEntry[]> | null = null;
 
 export function mapToUsageProvider(provider?: string | null, model?: string | null): 'claude' | 'codex' | 'gemini' | null {
-  const src = `${provider || ''} ${model || ''}`.toLowerCase();
+  // Claude or GPT models run through Antigravity draw on Antigravity's quota,
+  // so the provider decides before the model name does.
+  const providerName = (provider || '').toLowerCase();
+  if (providerName.includes('antigravity')) return 'gemini';
+  const src = `${providerName} ${model || ''}`.toLowerCase();
   if (src.includes('claude') || src.includes('anthropic')) return 'claude';
   if (src.includes('codex') || src.includes('gpt') || src.includes('openai')) return 'codex';
   if (src.includes('gemini') || src.includes('antigravity') || src.includes('google')) return 'gemini';
@@ -64,6 +70,27 @@ export function formatResetTime(iso: string | null, isZh: boolean, nowMs = Date.
   return isZh ? `${days} 天后重置` : `resets in ${days}d`;
 }
 
+/**
+ * Antigravity reports separate windows for its Gemini group and its
+ * Claude/GPT group; a model only draws on its own group. Without a model,
+ * or for providers without groups, every window applies.
+ */
+export function selectModelWindows(windows: UsageWindow[], model?: string | null): UsageWindow[] {
+  if (!model || !windows.some((w) => w.group)) return windows;
+  const wanted = /claude|gpt|opus|sonnet|haiku|fable|openai/i.test(model) ? 'thirdParty' : 'gemini';
+  const matching = windows.filter((w) => w.group === wanted);
+  return matching.length > 0 ? matching : windows;
+}
+
+/** "5h" / "7d" read as plain words in Chinese. */
+export function displayWindowLabel(label: string, isZh: boolean): string {
+  if (!isZh) return label;
+  return label
+    .replace(/\b5h\b/, '5 小时')
+    .replace(/\b7d\b/, '每周')
+    .replace(/\b1d\b/, '每日');
+}
+
 export function summarizeProviderQuota(
   providers: ProviderUsageEntry[] | null,
   provider?: string | null,
@@ -86,8 +113,8 @@ export function summarizeProviderQuota(
 
   const entry = providers?.find((item) => item.provider === canonical) ?? null;
 
-  if (canonical === 'gemini' && (!entry || entry.status !== 'ok')) {
-    const text = isZh ? '暂不支持实时查额度' : 'Live quota unavailable';
+  if (canonical === 'gemini' && entry && entry.status !== 'ok' && entry.reasonCode !== 'probe_failed') {
+    const text = isZh ? '未检测到 Antigravity 命令行' : 'Antigravity CLI not found';
     return {
       canonicalProvider: 'gemini',
       status: 'unavailable',
@@ -95,8 +122,8 @@ export function summarizeProviderQuota(
       minRemaining: null,
       compactText: text,
       detailText: isZh
-        ? 'Antigravity / Gemini 未公开剩余额度查询接口，触限时将在对话中提示重置时间。'
-        : 'Antigravity / Gemini does not expose a live quota API; rate limits are reported on error.',
+        ? '额度通过 Antigravity 命令行（agy usage）读取。在 T3 Code 里启用一次 Antigravity 后即可显示。'
+        : 'Quota is read with the Antigravity CLI (agy usage). Enable Antigravity in T3 Code once to see it here.',
       entry,
     };
   }
@@ -126,7 +153,7 @@ export function summarizeProviderQuota(
     };
   }
 
-  const primaryWindows = entry.windows.slice(0, 2);
+  const primaryWindows = selectModelWindows(entry.windows, model).slice(0, 2);
   const numericRemaining = primaryWindows
     .filter((w) => !w.resetSinceObserved && typeof w.remainingPercent === 'number')
     .map((w) => w.remainingPercent as number);
@@ -139,11 +166,12 @@ export function summarizeProviderQuota(
   }
 
   const parts = primaryWindows.map((w) => {
+    const label = displayWindowLabel(w.label, isZh);
     if (w.resetSinceObserved) {
-      return isZh ? `${w.label} 已重置` : `${w.label} reset`;
+      return isZh ? `${label} 已重置` : `${label} reset`;
     }
     const pct = w.remainingPercent !== null ? `${Math.round(w.remainingPercent)}%` : '?';
-    return isZh ? `${w.label} 剩 ${pct}` : `${w.label} ${pct} left`;
+    return isZh ? `${label} 剩 ${pct}` : `${label} ${pct} left`;
   });
 
   const depletedWindow = primaryWindows.find(
@@ -199,6 +227,7 @@ export function useModelQuotas() {
   const [providers, setProviders] = useState<ProviderUsageEntry[] | null>(() => sharedCache?.providers ?? null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(() => sharedCache?.at ?? null);
 
   const refresh = useCallback(async (force = false) => {
     setLoading(true);
@@ -206,6 +235,7 @@ export function useModelQuotas() {
     try {
       const list = await fetchSubscriptionQuotas(force);
       setProviders(list);
+      setUpdatedAt(sharedCache?.at ?? Date.now());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load quota');
     } finally {
@@ -219,5 +249,5 @@ export function useModelQuotas() {
     }
   }, [providers, refresh]);
 
-  return { providers, loading, error, refresh };
+  return { providers, loading, error, refresh, updatedAt };
 }

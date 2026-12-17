@@ -970,6 +970,7 @@ export default function T3TaskOrchestrator({
             providers={quotas.providers}
             loading={quotas.loading}
             error={quotas.error}
+            updatedAt={quotas.updatedAt}
             isZh={isZh}
             onRefresh={() => {
               void quotas.refresh(true);

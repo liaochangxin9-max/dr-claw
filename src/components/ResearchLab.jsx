@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { normalizeLatexDelimiters } from '../utils/latexNormalizer';
+import { groupWorkspaceArtifacts, pathWithinGroup, selectWorkspaceArtifacts } from '../utils/workspaceArtifacts';
 import {
   FlaskConical, RefreshCw, FileText, BookOpen, Settings2, Lightbulb,
   GitBranch, FolderOpen, ChevronDown, ChevronRight, ExternalLink,
@@ -1541,25 +1542,37 @@ function SessionStageBoard({
 }
 
 /** Research artifacts grouped by pipeline stage */
-function ArtifactsCard({ artifacts, onSelect, selectedPath, compact = false }) {
+function ArtifactsCard({ artifacts, onSelect, selectedPath, compact = false, groupByFolder = false }) {
   const { t } = useTranslation('common');
   const [openStages, setOpenStages] = useState({});
   const [cardCollapsed, setCardCollapsed] = useState(compact);
 
-  // Group by stage
-  const groups = {};
-  for (const a of artifacts) {
-    const info = classifyArtifact(a.name, a.relativePath);
-    if (!groups[info.stage]) groups[info.stage] = { ...info, files: [] };
-    groups[info.stage].files.push(a);
+  let sorted;
+  if (groupByFolder) {
+    // Existing research folder: the researcher's own top-level folders.
+    sorted = groupWorkspaceArtifacts(artifacts).map((group) => ({
+      stage: group.name || t('workbench.rootFolder'),
+      icon: FolderOpen,
+      color: 'blue',
+      files: group.files,
+      byFolder: true,
+    }));
+  } else {
+    // Group by stage
+    const groups = {};
+    for (const a of artifacts) {
+      const info = classifyArtifact(a.name, a.relativePath);
+      if (!groups[info.stage]) groups[info.stage] = { ...info, files: [] };
+      groups[info.stage].files.push(a);
+    }
+    sorted = [
+      ...ARTIFACT_STAGE_ORDER.filter((stage) => groups[stage]).map((stage) => ({ stage, ...groups[stage] })),
+      ...Object.keys(groups)
+        .filter((stage) => !ARTIFACT_STAGE_ORDER.includes(stage))
+        .sort((left, right) => left.localeCompare(right))
+        .map((stage) => ({ stage, ...groups[stage] })),
+    ];
   }
-  const sorted = [
-    ...ARTIFACT_STAGE_ORDER.filter((stage) => groups[stage]).map((stage) => ({ stage, ...groups[stage] })),
-    ...Object.keys(groups)
-      .filter((stage) => !ARTIFACT_STAGE_ORDER.includes(stage))
-      .sort((left, right) => left.localeCompare(right))
-      .map((stage) => ({ stage, ...groups[stage] })),
-  ];
 
   const toggle = (stage, defaultOpen) => setOpenStages(prev => ({ ...prev, [stage]: !(prev[stage] ?? defaultOpen) }));
 
@@ -1606,7 +1619,7 @@ function ArtifactsCard({ artifacts, onSelect, selectedPath, compact = false }) {
                   <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-border/60 bg-background">
                     <Icon className="w-4 h-4" />
                   </div>
-                  <span className="font-medium text-foreground">{t(`researchLabLabels.${g.stage}`, { defaultValue: g.stage })}</span>
+                  <span className="truncate font-medium text-foreground">{g.byFolder ? g.stage : t(`researchLabLabels.${g.stage}`, { defaultValue: g.stage })}</span>
                   <span className={`ml-auto text-xs px-1.5 py-0 rounded ${BADGE_COLORS[g.color]}`}>
                     {g.files.length}
                   </span>
@@ -1622,7 +1635,7 @@ function ArtifactsCard({ artifacts, onSelect, selectedPath, compact = false }) {
                               : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
                           }`}>
                           <FileText className="w-3.5 h-3.5 flex-shrink-0" />
-                          <span className="truncate">{f.name}</span>
+                          <span className="truncate" title={f.relativePath}>{g.byFolder ? pathWithinGroup(f.relativePath) : f.name}</span>
                         </button>
                       </li>
                     ))}
@@ -2442,6 +2455,7 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
   const [researchBrief, setResearchBrief] = useState(null);
   const [config, setConfig] = useState(null);
   const [artifacts, setArtifacts] = useState([]);
+  const [artifactsFromWorkspace, setArtifactsFromWorkspace] = useState(false);
   const [tasks, setTasks] = useState([]);
   const [projectTags, setProjectTags] = useState([]);
   const [sessionTagsById, setSessionTagsById] = useState({});
@@ -2524,6 +2538,7 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
       setResearchBrief(null);
       setConfig(null);
       setArtifacts([]);
+      setArtifactsFromWorkspace(false);
       setTasks([]);
       setProjectTags([]);
       setProjectFileSet(null);
@@ -2627,19 +2642,19 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
         if (/(?:^|\/)cache\//.test(rel)) return true;
         return false;
       });
+      let fromWorkspace = false;
       if (logFiles.length === 0) {
-        logFiles = collectFiles(tree, projectRoot, (rel) => {
-          if (/(^|\/)(\.[^/]+|node_modules|__pycache__|venv|dist|build|datasets)\//i.test(rel)) return false;
-          if (/^(规则|rules?)\//i.test(rel)) return false;
-          const base = rel.split('/').pop() || '';
-          if (base.startsWith('.') || base.startsWith('~$') || /^~WRL/i.test(base)) return false;
-          return /\.(pdf|docx?|pptx?|tex|md|csv|tsv|xlsx?|png|svg|bib)$/i.test(base);
-        }).slice(0, 80);
+        // Existing research folder: deliverables only, grouped by the
+        // researcher's own top-level folders.
+        logFiles = selectWorkspaceArtifacts(collectFiles(tree, projectRoot, () => true))
+          .sort((left, right) => left.relativePath.localeCompare(right.relativePath, 'zh-CN', { numeric: true }))
+          .slice(0, 400);
+        fromWorkspace = logFiles.length > 0;
       }
+      setArtifactsFromWorkspace(fromWorkspace);
       // Exclude research_brief.json and tasks.json from user-visible artifacts
-      setArtifacts(sortArtifactsByStageAndPath(
-        logFiles.filter((f) => !HIDDEN_FILENAMES.has(f.name))
-      ));
+      const visibleArtifacts = logFiles.filter((f) => !HIDDEN_FILENAMES.has(f.name));
+      setArtifacts(fromWorkspace ? visibleArtifacts : sortArtifactsByStageAndPath(visibleArtifacts));
     } catch (e) {
       console.error('ResearchLab load:', e);
       if (sequence === loadSequence.current) setLoadErrors(['tasks', 'files']);
@@ -2649,7 +2664,7 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
   }, [projectName, projectRoot, HIDDEN_FILENAMES]);
 
   useEffect(() => {
-    setTasks([]); setArtifacts([]); setProjectFileSet(null); setProjectTags([]);
+    setTasks([]); setArtifacts([]); setArtifactsFromWorkspace(false); setProjectFileSet(null); setProjectTags([]);
     void loadData();
     return () => { loadSequence.current++; };
   }, [loadData]);
@@ -2748,6 +2763,7 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
     <div className={compact ? 'space-y-3' : 'space-y-4'}>
       <ArtifactsCard
         artifacts={artifacts}
+        groupByFolder={artifactsFromWorkspace}
         onSelect={handleArtifactSelect}
         selectedPath={compact ? null : selectedFile?.relativePath}
         compact={compact}

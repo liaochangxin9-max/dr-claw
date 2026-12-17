@@ -10,6 +10,8 @@ import {
   buildSubscriptionUsageSummary,
   formatWindowLabel,
   normalizeClaudeUsageResponse,
+  normalizeCodexLiveRateLimits,
+  parseAntigravityUsageJson,
   parseCodexRateLimitsFromJsonl,
   readLatestCodexRateLimits,
 } from '../subscriptionUsage.js';
@@ -178,10 +180,55 @@ describe('provider entries and summary', () => {
     expect(buildCodexEntry({ auth: { authenticated: true, email: 'x@y.z' }, snapshot: null }).reasonCode).toBe('no_codex_snapshot');
   });
 
-  it('Gemini is always reported as unavailable', () => {
+  it('Gemini without the Antigravity CLI is reported as unavailable', () => {
     expect(buildGeminiEntry({ auth: { authenticated: true, email: 'API Key Connected' } }))
       .toMatchObject({ status: 'unavailable', reasonCode: 'gemini_no_quota_source', windows: [] });
     expect(buildGeminiEntry({ auth: { authenticated: false } }).reasonCode).toBe('not_signed_in');
+    expect(buildGeminiEntry({ auth: { authenticated: false }, probe: { ok: false, reasonCode: 'antigravity_cli_missing' } }).reasonCode).toBe('not_signed_in');
+    expect(buildGeminiEntry({ auth: null, probe: { ok: false, reasonCode: 'probe_failed' } }))
+      .toMatchObject({ status: 'error', reasonCode: 'probe_failed' });
+  });
+
+  it('parses agy usage --json into Gemini and Claude/GPT windows', () => {
+    const text = JSON.stringify({
+      status: 'SUCCESS',
+      command: { name: 'usage', data: { groups: [
+        { name: 'Gemini Models', buckets: [
+          { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.4793, reset_time: '2026-12-20T04:06:16Z' },
+          { id: 'gemini-5h', window: '5h', remaining_fraction: 1, reset_time: '2026-12-17T11:08:19Z' },
+        ] },
+        { name: 'Claude and GPT models', buckets: [
+          { id: '3p-weekly', window: 'weekly', remaining_fraction: 0 },
+          { id: '3p-5h', window: '5h', remaining_fraction: 'n/a' },
+        ] },
+      ] } },
+    });
+    const parsed = parseAntigravityUsageJson(text, { now: NOW });
+    expect(parsed.windows.map(w => [w.label, w.remainingPercent, w.group])).toEqual([
+      ['Gemini 5h', 100, 'gemini'],
+      ['Gemini 7d', 47.9, 'gemini'],
+      ['Claude/GPT 7d', 0, 'thirdParty'],
+    ]);
+    const entry = buildGeminiEntry({ auth: null, probe: { ok: true, ...parsed } });
+    expect(entry).toMatchObject({ status: 'ok', source: 'live', plan: 'antigravity' });
+    expect(parseAntigravityUsageJson('not json')).toBeNull();
+    expect(parseAntigravityUsageJson('{"command":{"data":{"groups":[]}}}')).toBeNull();
+  });
+
+  it('normalizes live codex app-server rate limits', () => {
+    const snapshot = normalizeCodexLiveRateLimits({
+      rateLimitsByLimitId: { codex: {
+        primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1797505710 },
+        secondary: { usedPercent: 50, windowDurationMins: 10080, resetsAt: 1797990268 },
+        planType: 'plus',
+        rateLimitReachedType: null,
+      } },
+    }, { now: NOW });
+    expect(snapshot).toMatchObject({ plan: 'plus', source: 'live', observedAt: NOW.toISOString() });
+    expect(snapshot.windows.map(w => [w.label, w.remainingPercent])).toEqual([['5h', 100], ['7d', 50]]);
+    expect(buildCodexEntry({ auth: { authenticated: true }, snapshot }).source).toBe('live');
+    expect(normalizeCodexLiveRateLimits({ rateLimits: { primary: null } })).toBeNull();
+    expect(normalizeCodexLiveRateLimits(null)).toBeNull();
   });
 
   it('assembles all providers and skips the Claude probe when signed out', async () => {

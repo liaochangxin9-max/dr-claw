@@ -6,6 +6,7 @@ import { fetchT3Overview } from '../../chat/t3/api';
 import type { T3ChatSummary } from '../../chat/t3/types';
 import { sessionTime } from './projectSummary';
 import { stripInternalContextPrefix } from '../../../utils/sessionFormatting';
+import { selectWorkspaceArtifacts } from '../../../utils/workspaceArtifacts';
 
 export type OutputCategory = 'manuscript' | 'literature' | 'figure' | 'code' | 'doc';
 export type OutputFile = { name: string; path: string; relativePath: string; modified?: number; category?: OutputCategory };
@@ -27,7 +28,6 @@ export type OverviewData = {
 
 const STAGE_OUTPUT_RE = /^(Survey|Research|Ideation|Experiment|Publication|Promotion|Presentation)\//;
 const EXCLUDED_DIRS_RE = /(^|\/)(\.[^/]+|node_modules|__pycache__|datasets|venv|dist|build)\//i;
-const WORKSPACE_OUTPUT_EXT_RE = /\.(pdf|docx?|pptx?|tex|md|csv|tsv|xlsx?|png|jpe?g|svg|py|ipynb|r|bib)$/i;
 const LITERATURE_PATH_RE = /(^|\/)[^/]*(文献|精读|literature|survey|reference|references|reading)[^/]*\//i;
 const MANUSCRIPT_PATH_RE = /(^|\/)[^/]*(论文|当前稿|英文稿|中文定稿|修订稿|批注|汇报|manuscript|publication|presentation|slides|paper)[^/]*\//i;
 const BOILERPLATE_MD_RE = /(^|\/)(规则|rules?|docs?)\/|^(agents|claude|readme|本地导航)/i;
@@ -105,13 +105,7 @@ export function selectOutputFiles(allFiles: OutputFile[]): { files: OutputFile[]
     return { files: sortByModifiedDesc(stageFiles), filesSource: 'stage' };
   }
 
-  const workspaceFiles = allFiles
-    .filter(file => {
-      if (EXCLUDED_DIRS_RE.test(file.relativePath)) return false;
-      const base = file.relativePath.split('/').pop() || file.name;
-      if (base.startsWith('.') || base.startsWith('~$') || /^~WRL/i.test(base)) return false;
-      return WORKSPACE_OUTPUT_EXT_RE.test(base);
-    })
+  const workspaceFiles = selectWorkspaceArtifacts(allFiles)
     .map(file => ({ ...file, category: classifyOutputCategory(file.relativePath) }));
   return {
     files: sortWorkspaceOutputs(workspaceFiles),

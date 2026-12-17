@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  displayWindowLabel,
   formatResetTime,
   mapToUsageProvider,
+  selectModelWindows,
   summarizeProviderQuota,
   type ProviderUsageEntry,
 } from '../useModelQuotas';
@@ -58,24 +60,61 @@ describe('T3 model quota helpers', () => {
     const claude = summarizeProviderQuota(sampleProviders, 'claudeAgent', 'claude-sonnet-5-5', true, now);
     expect(claude.severity).toBe('depleted');
     expect(claude.minRemaining).toBe(0);
-    expect(claude.compactText).toContain('5h 剩 0%');
+    expect(claude.compactText).toContain('5 小时 剩 0%');
     expect(claude.compactText).toContain('重置');
 
     const codex = summarizeProviderQuota(sampleProviders, 'codex', 'gpt-6.3-astra', true, now);
     expect(codex.severity).toBe('warn');
     expect(codex.minRemaining).toBe(15);
-    expect(codex.compactText).toContain('5h 剩 15%');
-    expect(codex.compactText).toContain('7d 剩 64%');
+    expect(codex.compactText).toContain('5 小时 剩 15%');
+    expect(codex.compactText).toContain('每周 剩 64%');
+
+    const codexEn = summarizeProviderQuota(sampleProviders, 'codex', 'gpt-6.3-astra', false, now);
+    expect(codexEn.compactText).toContain('5h 15% left');
   });
 
-  it('honestly reports Antigravity / Gemini live quota as unavailable instead of guessing', () => {
+  it('says plainly when the Antigravity CLI is missing instead of guessing', () => {
     const geminiZh = summarizeProviderQuota(sampleProviders, 'antigravity', 'gemini-4-neon', true);
     expect(geminiZh.status).toBe('unavailable');
     expect(geminiZh.severity).toBe('unknown');
-    expect(geminiZh.compactText).toContain('暂不支持');
+    expect(geminiZh.compactText).toContain('Antigravity');
 
     const geminiEn = summarizeProviderQuota(sampleProviders, 'antigravity', 'gemini-4-neon', false);
-    expect(geminiEn.compactText).toContain('unavailable');
+    expect(geminiEn.compactText).toContain('not found');
+  });
+
+  it('reads Antigravity quota per model group, including Claude/GPT run through Antigravity', () => {
+    const live: ProviderUsageEntry[] = [
+      ...sampleProviders.slice(0, 2),
+      {
+        provider: 'gemini',
+        account: null,
+        plan: 'antigravity',
+        status: 'ok',
+        reasonCode: null,
+        source: 'live',
+        observedAt: '2026-12-17T02:00:00Z',
+        windows: [
+          { id: 'gemini-5h', label: 'Gemini 5h', group: 'gemini', usedPercent: 0, remainingPercent: 100, resetsAt: null, resetSinceObserved: false },
+          { id: 'gemini-weekly', label: 'Gemini 7d', group: 'gemini', usedPercent: 52, remainingPercent: 48, resetsAt: null, resetSinceObserved: false },
+          { id: '3p-5h', label: 'Claude/GPT 5h', group: 'thirdParty', usedPercent: 90, remainingPercent: 10, resetsAt: null, resetSinceObserved: false },
+          { id: '3p-weekly', label: 'Claude/GPT 7d', group: 'thirdParty', usedPercent: 0, remainingPercent: 100, resetsAt: null, resetSinceObserved: false },
+        ],
+      },
+    ];
+    expect(mapToUsageProvider('antigravity', 'claude-opus-5-5')).toBe('gemini');
+
+    const gemini = summarizeProviderQuota(live, 'antigravity', 'gemini-4-neon', true);
+    expect(gemini.minRemaining).toBe(48);
+    expect(gemini.compactText).toBe('Gemini 5 小时 剩 100% · Gemini 每周 剩 48%');
+
+    const claudeViaAgy = summarizeProviderQuota(live, 'antigravity', 'claude-opus-5-5', true);
+    expect(claudeViaAgy.minRemaining).toBe(10);
+    expect(claudeViaAgy.severity).toBe('warn');
+
+    expect(selectModelWindows(live[2].windows, null)).toHaveLength(4);
+    expect(selectModelWindows(live[0].windows, 'claude-opus-5-5')).toHaveLength(2);
+    expect(displayWindowLabel('7d Opus', true)).toBe('每周 Opus');
   });
 
   it('formats reset time cleanly across minutes, hours, and days', () => {

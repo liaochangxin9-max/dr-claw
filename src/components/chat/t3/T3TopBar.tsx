@@ -34,6 +34,7 @@ interface T3TopBarProps {
   quotaProviders?: ProviderUsageEntry[] | null;
   quotaLoading?: boolean;
   quotaError?: string | null;
+  quotaUpdatedAt?: number | null;
   onRefreshQuota?: () => void;
   isSubmitting: boolean;
   isRefreshing: boolean;
@@ -82,6 +83,7 @@ export default function T3TopBar({
   quotaProviders = null,
   quotaLoading = false,
   quotaError = null,
+  quotaUpdatedAt = null,
   onRefreshQuota,
   isSubmitting,
   isRefreshing,
@@ -282,6 +284,7 @@ export default function T3TopBar({
             providers={quotaProviders}
             loading={quotaLoading}
             error={quotaError}
+            updatedAt={quotaUpdatedAt}
             activeProvider={selectedProvider}
             activeModel={selectedModel}
             isZh={strings.isZh}

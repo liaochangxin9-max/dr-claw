@@ -77,13 +77,12 @@ describe('research file evidence', () => {
       { name: 'brief.md', path: '/w/.pipeline/docs/brief.md', relativePath: '.pipeline/docs/brief.md', modified: 900 },
     ]);
     expect(result.filesSource).toBe('workspace');
+    // Code and agent rules stay in the file tree; outputs are deliverables.
     expect(result.files.map(f => f.relativePath)).toEqual([
       '03_论文版本/当前稿/manuscript.docx',
       '04_学术汇报/slides.pptx',
       'figures/fig1.png',
       'refs.bib',
-      'code/sim.py',
-      '规则/结果分析.md',
     ]);
   });
 

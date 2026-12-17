@@ -9,10 +9,15 @@
  *   is sent, so it spends no model tokens).
  * - Codex: every `token_count` event Codex writes to its session logs carries
  *   a `rate_limits` snapshot. We report the newest one and its timestamp.
- * - Gemini: neither Gemini CLI nor the Gemini API key flow records remaining
- *   quota anywhere we can read, so it is always reported as unavailable.
+ *   When available, `codex app-server`'s `account/rateLimits/read` gives the
+ *   live numbers instead (the same call T3 Code makes).
+ * - Gemini / Antigravity: `agy usage --json` (the Antigravity CLI, also what
+ *   T3 Code runs) reports remaining fractions for the Gemini group and the
+ *   Claude/GPT group. Without that CLI it is reported as unavailable.
  */
 
+import { execFile, spawn } from 'child_process';
+import { existsSync, readFileSync } from 'fs';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -297,8 +302,103 @@ export async function readLatestCodexRateLimits({
   return null;
 }
 
+/**
+ * Normalize the `account/rateLimits/read` result of `codex app-server` (the
+ * same live call T3 Code uses) into the snapshot shape of the log reader.
+ */
+export function normalizeCodexLiveRateLimits(result, { now = new Date() } = {}) {
+  const rateLimits = result?.rateLimitsByLimitId?.codex ?? result?.rateLimits;
+  if (!rateLimits || typeof rateLimits !== 'object') return null;
+  const observedAt = now.toISOString();
+  const toWindow = (id, raw) => {
+    if (!raw || typeof raw !== 'object' || finiteNumber(raw.usedPercent) === null) return null;
+    const windowMinutes = finiteNumber(raw.windowDurationMins);
+    return buildWindow({
+      id,
+      label: formatWindowLabel(windowMinutes) || id,
+      windowMinutes,
+      usedPercent: raw.usedPercent,
+      resetsAt: finiteNumber(raw.resetsAt) !== null ? raw.resetsAt * 1000 : null,
+      now,
+    });
+  };
+  const windows = [toWindow('primary', rateLimits.primary), toWindow('secondary', rateLimits.secondary)].filter(Boolean);
+  if (windows.length === 0) return null;
+  return {
+    observedAt,
+    plan: typeof rateLimits.planType === 'string' ? rateLimits.planType : null,
+    windows,
+    limitReached: rateLimits.rateLimitReachedType ?? null,
+    source: 'live',
+  };
+}
+
+function killProcessTree(child) {
+  if (!child || child.exitCode !== null || child.killed) return;
+  if (process.platform === 'win32' && child.pid) {
+    // With shell: true the child is cmd.exe; kill the whole tree so the
+    // codex node process does not linger.
+    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+  } else {
+    child.kill();
+  }
+}
+
+/**
+ * Ask `codex app-server` for the account's current rate limits over its
+ * stdio JSON-RPC. No turn is started, so no tokens are spent. Returns null on
+ * any failure so the caller can fall back to the session-log snapshot.
+ */
+export async function readLiveCodexRateLimits({ timeoutMs = 12000, now = new Date(), command = 'codex' } = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let child;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child?.stdin?.end(); } catch { /* closed */ }
+      killProcessTree(child);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try {
+      child = spawn(command, ['app-server'], {
+        shell: process.platform === 'win32',
+        stdio: ['pipe', 'pipe', 'ignore'],
+        windowsHide: true,
+      });
+    } catch {
+      finish(null);
+      return;
+    }
+    child.on('error', () => finish(null));
+    child.on('exit', () => finish(null));
+    let buffer = '';
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      let index;
+      while ((index = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, index).trim();
+        buffer = buffer.slice(index + 1);
+        if (!line) continue;
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (message.id === 1) {
+          child.stdin.write(`${JSON.stringify({ method: 'initialized' })}\n`);
+          child.stdin.write(`${JSON.stringify({ id: 2, method: 'account/rateLimits/read', params: null })}\n`);
+        } else if (message.id === 2) {
+          finish(message.error ? null : normalizeCodexLiveRateLimits(message.result, { now }));
+        }
+      }
+    });
+    child.stdin.on('error', () => finish(null));
+    child.stdin.write(`${JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dr-claw-usage', version: '1.0.0' } } })}\n`);
+  });
+}
+
 export function buildCodexEntry({ auth, snapshot }) {
-  const base = { provider: 'codex', account: auth?.email || null, plan: null, windows: [], source: 'session-log', observedAt: null };
+  const base = { provider: 'codex', account: auth?.email || null, plan: null, windows: [], source: snapshot?.source || 'session-log', observedAt: null };
   if (!auth?.authenticated) {
     return { ...base, status: 'unavailable', reasonCode: 'not_signed_in' };
   }
@@ -323,14 +423,99 @@ export function buildCodexEntry({ auth, snapshot }) {
 // Gemini
 // ---------------------------------------------------------------------------
 
-export function buildGeminiEntry({ auth }) {
-  return {
+const ANTIGRAVITY_WINDOW_LABELS = { '5h': '5h', weekly: '7d', daily: '1d' };
+const ANTIGRAVITY_WINDOW_MINUTES = { '5h': 300, weekly: 10080, daily: 1440 };
+
+/**
+ * Parse `agy usage --json`. Each group (Gemini models, Claude and GPT models)
+ * has buckets with a `remaining_fraction` and an optional `reset_time`.
+ */
+export function parseAntigravityUsageJson(text, { now = new Date() } = {}) {
+  let data;
+  try {
+    data = JSON.parse(String(text || '').trim());
+  } catch {
+    return null;
+  }
+  const groups = data?.command?.data?.groups;
+  if (!Array.isArray(groups)) return null;
+  const windows = [];
+  for (const group of groups) {
+    for (const bucket of Array.isArray(group?.buckets) ? group.buckets : []) {
+      const fraction = finiteNumber(bucket?.remaining_fraction);
+      if (!bucket || typeof bucket.id !== 'string' || fraction === null) continue;
+      const modelGroup = bucket.id.startsWith('3p-') ? 'thirdParty' : 'gemini';
+      const prefix = modelGroup === 'thirdParty' ? 'Claude/GPT' : 'Gemini';
+      const windowLabel = ANTIGRAVITY_WINDOW_LABELS[bucket.window] || bucket.window || bucket.id;
+      windows.push({
+        ...buildWindow({
+          id: bucket.id,
+          label: `${prefix} ${windowLabel}`,
+          windowMinutes: ANTIGRAVITY_WINDOW_MINUTES[bucket.window] ?? null,
+          usedPercent: Math.round((1 - fraction) * 1000) / 10,
+          resetsAt: bucket.reset_time || null,
+          now,
+        }),
+        group: modelGroup,
+      });
+    }
+  }
+  // Gemini first, then Claude/GPT; short window before the weekly one.
+  const order = (w) => (w.group === 'gemini' ? 0 : 2) + ((w.windowMinutes ?? 0) > 300 ? 1 : 0);
+  windows.sort((a, b) => order(a) - order(b));
+  return windows.length > 0 ? { windows, observedAt: now.toISOString() } : null;
+}
+
+/** Locate the Antigravity CLI: AGY_PATH, then the copy T3 Code manages, then PATH. */
+export function findAntigravityCli({ env = process.env, home = os.homedir(), platform = process.platform, arch = process.arch } = {}) {
+  if (env.AGY_PATH && existsSync(env.AGY_PATH)) return env.AGY_PATH;
+  const exeName = platform === 'win32' ? 'agy.exe' : 'antigravity';
+  const t3Home = env.T3CODE_HOME || path.join(home, '.t3');
+  const toolDir = path.join(t3Home, 'tools', 'antigravity-acp', `${platform}-${arch}`);
+  try {
+    const active = JSON.parse(readFileSync(path.join(toolDir, 'active.json'), 'utf8'));
+    if (typeof active?.releaseId === 'string' && /^[\w.-]+$/.test(active.releaseId)) {
+      const candidate = path.join(toolDir, 'versions', active.releaseId, exeName);
+      if (existsSync(candidate)) return candidate;
+    }
+  } catch { /* T3 Code has not installed it */ }
+  return 'agy';
+}
+
+/** Run `agy usage --json`. Asking for usage starts no model turn. */
+export async function probeAntigravityUsage({ timeoutMs = 15000, now = new Date() } = {}) {
+  const cli = findAntigravityCli();
+  const logFile = path.join(os.tmpdir(), `dr-claw-agy-usage-${process.pid}.log`);
+  return new Promise((resolve) => {
+    execFile(cli, ['--log-file', logFile, 'usage', '--json'], { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout) => {
+      fs.rm(logFile, { force: true }).catch(() => {});
+      if (error) {
+        resolve({ ok: false, reasonCode: error.code === 'ENOENT' ? 'antigravity_cli_missing' : 'probe_failed' });
+        return;
+      }
+      const parsed = parseAntigravityUsageJson(stdout, { now });
+      resolve(parsed ? { ok: true, ...parsed } : { ok: false, reasonCode: 'probe_failed' });
+    });
+  });
+}
+
+export function buildGeminiEntry({ auth, probe = null }) {
+  const base = {
     provider: 'gemini',
     account: auth?.authenticated ? auth.email || null : null,
     plan: null,
     windows: [],
     source: null,
     observedAt: null,
+  };
+  if (probe?.ok && probe.windows?.length) {
+    return { ...base, plan: 'antigravity', windows: probe.windows, source: 'live', observedAt: probe.observedAt, status: 'ok', reasonCode: null };
+  }
+  if (probe && probe.reasonCode && probe.reasonCode !== 'antigravity_cli_missing') {
+    return { ...base, status: 'error', reasonCode: probe.reasonCode };
+  }
+  return {
+    ...base,
     status: 'unavailable',
     reasonCode: auth?.authenticated ? 'gemini_no_quota_source' : 'not_signed_in',
   };
@@ -357,13 +542,15 @@ export async function buildSubscriptionUsageSummary({
   checkGeminiAuth,
   probeClaude,
   readCodexSnapshot,
+  probeAntigravity = async () => null,
   now = new Date(),
 }) {
-  const [claudeAuth, codexAuth, geminiAuth, codexSnapshot] = await Promise.all([
+  const [claudeAuth, codexAuth, geminiAuth, codexSnapshot, antigravityProbe] = await Promise.all([
     settle(checkClaudeAuth()),
     settle(checkCodexAuth()),
     settle(checkGeminiAuth()),
     settle(readCodexSnapshot()),
+    settle(probeAntigravity()),
   ]);
   const claudeProbe = claudeAuth?.authenticated && claudeAuth.method !== 'custom_api'
     ? await settle(probeClaude())
@@ -374,7 +561,7 @@ export async function buildSubscriptionUsageSummary({
     providers: [
       buildClaudeEntry({ auth: claudeAuth, probe: claudeProbe, now }),
       buildCodexEntry({ auth: codexAuth, snapshot: codexSnapshot }),
-      buildGeminiEntry({ auth: geminiAuth }),
+      buildGeminiEntry({ auth: geminiAuth, probe: antigravityProbe }),
     ],
   };
 }
