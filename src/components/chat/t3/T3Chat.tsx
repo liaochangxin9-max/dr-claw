@@ -834,6 +834,7 @@ export default function T3Chat({
         quotaProviders={quotas.providers}
         quotaLoading={quotas.loading}
         quotaError={quotas.error}
+        quotaUpdatedAt={quotas.updatedAt}
         onRefreshQuota={() => {
           void quotas.refresh(true);
         }}

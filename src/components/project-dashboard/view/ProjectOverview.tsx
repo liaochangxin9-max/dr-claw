@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, FileText, MessageSquare, RefreshCw } from 'lucide-react';
+import { ArrowRight, FileText, Folder, MessageSquare, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Project, ProjectSession } from '../../../types/app';
 import { Button } from '../../ui/button';
@@ -14,6 +14,9 @@ import {
   type OutputFile,
 } from '../utils/overviewData';
 import { formatTimeAgo } from '../../../utils/dateUtils';
+import { groupWorkspaceArtifacts, pathWithinGroup } from '../../../utils/workspaceArtifacts';
+
+const OUTPUTS_PER_GROUP = 3;
 
 import { useResearchStatus } from '../utils/useResearchStatus';
 import ResearchStatusLabel from './ResearchStatusLabel';
@@ -38,12 +41,13 @@ export default function ProjectOverview({ project, processingSessions, onContinu
   const [showDetails, setShowDetails] = useState(false);
   const [outputFilter, setOutputFilter] = useState<'all' | OutputCategory>('all');
   const [showAllOutputs, setShowAllOutputs] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [file, setFile] = useState<OutputFile | null>(null);
   const [editingFile, setEditingFile] = useState<OutputFile | null>(null);
   const fileTrigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setData(null); setFile(null); setEditingFile(null); setShowDetails(false); setOutputFilter('all'); setShowAllOutputs(false); setLoading(true);
+    setData(null); setFile(null); setEditingFile(null); setShowDetails(false); setOutputFilter('all'); setShowAllOutputs(false); setExpandedGroups({}); setLoading(true);
     loadOverview(project).then(result => { if (!cancelled) { setData(result); setLoading(false); } });
     return () => { cancelled = true; };
   }, [project.name, project.fullPath, refresh]);
@@ -92,6 +96,17 @@ export default function ProjectOverview({ project, processingSessions, onContinu
     });
     return tabs;
   }, [allOutputs, t]);
+  // An existing research folder is shown under its own top-level folders, a
+  // few files each, instead of one long flat list.
+  const groupedOutputs = useMemo(
+    () => (data?.filesSource === 'workspace' ? groupWorkspaceArtifacts(filteredOutputs) : null),
+    [data?.filesSource, filteredOutputs],
+  );
+  const renderOutput = (output: OutputFile, label: string) => (
+    <button key={output.path} onClick={event => { fileTrigger.current = event.currentTarget; setFile(output); }} className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <FileText className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-sm" title={output.relativePath}>{label}</span>{output.modified && <span className="text-xs text-muted-foreground">{formatTimeAgo(new Date(output.modified).toISOString(), new Date(), t)}</span>}<ArrowRight className="h-4 w-4 shrink-0" />
+    </button>
+  );
   const closeFile = () => { setFile(null); setEditingFile(null); requestAnimationFrame(() => fileTrigger.current?.focus()); };
   const sectionError = (key: string) => data?.errors.includes(key) ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{t('workbench.loadError')} <button className="underline" onClick={() => setRefresh(n => n + 1)}>{t('buttons.retry')}</button></p> : null;
   return (
@@ -192,13 +207,38 @@ export default function ProjectOverview({ project, processingSessions, onContinu
             </div>
           )}
           {sectionError('files')}
+          {groupedOutputs ? (
+            <div className="mt-3 space-y-4">
+              {groupedOutputs.map(group => {
+                const expanded = expandedGroups[group.name] ?? false;
+                const shown = expanded ? group.files : group.files.slice(0, OUTPUTS_PER_GROUP);
+                return (
+                  <div key={group.name || '__root__'}>
+                    <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                      <Folder className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{group.name || t('workbench.rootFolder')}</span>
+                      <span className="tabular-nums opacity-75">{group.files.length}</span>
+                    </div>
+                    <div className="mt-1 divide-y divide-border">
+                      {shown.map(output => renderOutput(output, pathWithinGroup(output.relativePath)))}
+                    </div>
+                    {group.files.length > OUTPUTS_PER_GROUP && (
+                      <Button variant="ghost" size="sm" className="mt-1 h-7 px-2 text-xs" onClick={() => setExpandedGroups(prev => ({ ...prev, [group.name]: !expanded }))}>
+                        {expanded ? t('workbench.showLessOutputs') : t('workbench.showMoreOutputs', { count: group.files.length - OUTPUTS_PER_GROUP })}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+              {!loading && !data?.errors.includes('files') && !filteredOutputs.length && <p className="py-3 text-sm text-muted-foreground">{t('workbench.noOutputs')}</p>}
+            </div>
+          ) : (
           <div className="mt-2 divide-y divide-border">
-            {visibleOutputs.map(output => <button key={output.path} onClick={event => { fileTrigger.current = event.currentTarget; setFile(output); }} className="flex w-full items-center gap-3 rounded py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <FileText className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-sm" title={output.relativePath}>{output.relativePath}</span>{output.modified && <span className="text-xs text-muted-foreground">{formatTimeAgo(new Date(output.modified).toISOString(), new Date(), t)}</span>}<ArrowRight className="h-4 w-4 shrink-0" />
-            </button>)}
+            {visibleOutputs.map(output => renderOutput(output, output.relativePath))}
             {!loading && !data?.errors.includes('files') && !filteredOutputs.length && <p className="py-3 text-sm text-muted-foreground">{t('workbench.noOutputs')}</p>}
           </div>
-          {filteredOutputs.length > 6 && (
+          )}
+          {!groupedOutputs && filteredOutputs.length > 6 && (
             <div className="mt-2 flex flex-wrap gap-2">
               <Button variant="ghost" size="sm" onClick={() => setShowAllOutputs(prev => !prev)}>
                 {showAllOutputs ? t('workbench.showLessOutputs') : t('workbench.showMoreOutputs', { count: Math.min(filteredOutputs.length, 24) - 6 })}

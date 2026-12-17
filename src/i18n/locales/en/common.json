@@ -492,6 +492,7 @@
     "noSessions": "No conversations yet. Start research to begin.",
     "outputs": "Research outputs",
     "workspaceOutputs": "Workspace files",
+    "rootFolder": "Project root",
     "outputCategories": {
       "all": "All",
       "manuscript": "Manuscripts & Slides",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Gauge, RefreshCw } from 'lucide-react';
 import {
+  displayWindowLabel,
   formatResetTime,
   summarizeProviderQuota,
   type ProviderUsageEntry,
@@ -11,6 +12,7 @@ interface T3QuotaPopoverProps {
   providers: ProviderUsageEntry[] | null;
   loading: boolean;
   error: string | null;
+  updatedAt?: number | null;
   activeProvider?: string | null;
   activeModel?: string | null;
   isZh: boolean;
@@ -20,7 +22,7 @@ interface T3QuotaPopoverProps {
 const PROVIDER_DISPLAY: Record<'claude' | 'codex' | 'gemini', { zh: string; en: string }> = {
   claude: { zh: 'Claude（订阅额度）', en: 'Claude (Plan Quota)' },
   codex: { zh: 'Codex（订阅额度）', en: 'Codex (Plan Quota)' },
-  gemini: { zh: 'Gemini / Antigravity', en: 'Gemini / Antigravity' },
+  gemini: { zh: 'Antigravity（Gemini 与 Claude/GPT）', en: 'Antigravity (Gemini and Claude/GPT)' },
 };
 
 function severityBadgeClass(severity: QuotaSeverity): string {
@@ -46,6 +48,7 @@ export default function T3QuotaPopover({
   providers,
   loading,
   error,
+  updatedAt = null,
   activeProvider,
   activeModel,
   isZh,
@@ -113,8 +116,19 @@ export default function T3QuotaPopover({
       {open && (
         <div className="absolute right-0 top-full z-50 mt-1.5 w-[min(340px,calc(100vw-1.5rem))] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/70">
-            <span className="text-xs font-semibold text-foreground">
-              {isZh ? '模型剩余额度' : 'Model Remaining Quotas'}
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-foreground">
+                {isZh ? '模型剩余额度' : 'Model Remaining Quotas'}
+              </span>
+              {updatedAt && (
+                <span className="block text-[10px] tabular-nums text-muted-foreground">
+                  {loading
+                    ? (isZh ? '正在向各家查询…' : 'Checking with providers…')
+                    : isZh
+                      ? `更新于 ${new Date(updatedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                      : `Updated ${new Date(updatedAt).toLocaleTimeString()}`}
+                </span>
+              )}
             </span>
             <button
               type="button"
@@ -155,7 +169,7 @@ export default function T3QuotaPopover({
                       {entry.windows.map((win) => (
                         <div key={win.id} className="space-y-0.5">
                           <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
-                            <span className="text-muted-foreground">{win.label}</span>
+                            <span className="text-muted-foreground">{displayWindowLabel(win.label, isZh)}</span>
                             <span className={
                               !win.resetSinceObserved && win.remainingPercent !== null && win.remainingPercent <= 0
                                 ? 'font-medium text-destructive'

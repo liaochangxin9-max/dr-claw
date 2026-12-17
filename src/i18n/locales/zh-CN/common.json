@@ -492,6 +492,7 @@
     "noSessions": "暂无会话，开始研究以创建对话。",
     "outputs": "研究产物",
     "workspaceOutputs": "工作区文件",
+    "rootFolder": "项目根目录",
     "outputCategories": {
       "all": "全部",
       "manuscript": "稿件与汇报",

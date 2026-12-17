@@ -492,6 +492,7 @@
     "noSessions": "아직 대화가 없습니다. 연구를 시작하세요.",
     "outputs": "연구 결과물",
     "workspaceOutputs": "작업 공간 파일",
+    "rootFolder": "프로젝트 루트",
     "outputCategories": {
       "all": "전체",
       "manuscript": "원고 및 발표",
