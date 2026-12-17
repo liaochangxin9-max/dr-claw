@@ -51,7 +51,7 @@ export const GUIDED_PROMPT_SCENARIOS: GuidedPromptScenario[] = [
     icon: '✍️',
     titleKey: 'guidedStarter.scenarios.paperWriting.title',
     descriptionKey: 'guidedStarter.scenarios.paperWriting.description',
-    skills: ['ml-paper-writing', 'scientific-writing', 'inno-humanizer'],
+    skills: ['transport-paper-writing', 'scientific-writing', 'inno-humanizer'],
   },
   {
     id: 'manuscript-review',
