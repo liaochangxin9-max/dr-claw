@@ -12,6 +12,10 @@ export interface T3Strings {
   newChatShort: string;
   backToNative: string;
   backToNativeShort: string;
+  defaultT3Label: string;
+  defaultT3Active: string;
+  defaultT3OnHint: string;
+  defaultT3OffHint: string;
   openInT3: string;
   openInT3Short: string;
   openInT3Unavailable: string;
@@ -179,6 +183,10 @@ export function buildT3Strings(language?: string): T3Strings {
       newChatShort: '新建',
       backToNative: '返回原生聊天',
       backToNativeShort: '原生',
+      defaultT3Label: '设为默认',
+      defaultT3Active: '默认 T3',
+      defaultT3OnHint: '已设为默认聊天：打开项目的空白聊天页将直接进入 T3 跨模型对话（点击可取消）',
+      defaultT3OffHint: '设为默认聊天：以后打开项目聊天页自动进入 T3 跨模型对话',
       openInT3: '在 T3 中打开',
       openInT3Short: '去 T3',
       openInT3Unavailable: '发送首轮后可在 T3 中打开',
@@ -295,6 +303,10 @@ export function buildT3Strings(language?: string): T3Strings {
     newChatShort: 'New',
     backToNative: 'Back to Native Chat',
     backToNativeShort: 'Native',
+    defaultT3Label: 'Default',
+    defaultT3Active: 'Default T3',
+    defaultT3OnHint: 'T3 is your default for new project chats (click to disable)',
+    defaultT3OffHint: 'Make T3 Multi-Model Chat your default when opening a new chat tab',
     openInT3: 'Open in T3',
     openInT3Short: 'T3',
     openInT3Unavailable: 'Available after the first turn starts',
