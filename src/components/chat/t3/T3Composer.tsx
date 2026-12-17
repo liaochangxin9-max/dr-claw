@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type DragEvent, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowUp,
   AtSign,
@@ -12,6 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import SessionProviderLogo from '../../SessionProviderLogo';
+import ComposerMoreTools from '../view/subcomponents/ComposerMoreTools';
+import AutoResearchDropdown from '../view/subcomponents/AutoResearchDropdown';
+import SkillDropdown from '../view/subcomponents/SkillDropdown';
+import { resolveShortcutDraft } from './shortcutDraft';
 import { api } from '../../../utils/api';
 import {
   MAX_ATTACHMENT_BYTES,
@@ -115,6 +120,22 @@ export default function T3Composer({
   const [isDragging, setIsDragging] = useState(false);
   const modelListboxId = useId();
   const effortListboxId = useId();
+  const { t: tChat } = useTranslation('chat');
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  // Shortcut menus from the native composer write into the T3 draft; without an
+  // attached-prompt slot they fall back to inserting plain text.
+  const setDraftFromShortcut: Dispatch<SetStateAction<string>> = useCallback(
+    (action) => {
+      const next = resolveShortcutDraft(draftRef.current, action, (skill) =>
+        tChat('skillShortcuts.promptSingle', { skill }),
+      );
+      draftRef.current = next;
+      onDraftChange(next);
+    },
+    [onDraftChange, tChat],
+  );
 
   useEffect(() => {
     setProjectFiles(null);
@@ -418,6 +439,12 @@ export default function T3Composer({
                 )}
               </div>
             )}
+
+            {/* Native shortcuts: auto research workflows and skill shortcuts */}
+            <ComposerMoreTools>
+              <AutoResearchDropdown setInput={setDraftFromShortcut} textareaRef={textareaRef} />
+              <SkillDropdown setInput={setDraftFromShortcut} textareaRef={textareaRef} t={tChat} />
+            </ComposerMoreTools>
 
             {/* Model selector */}
             <div ref={modelMenuRef} className="relative min-w-0">
