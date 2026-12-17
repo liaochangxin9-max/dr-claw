@@ -21,6 +21,9 @@
       "grilling"
     ],
     "byTaskType": {
+      "exploration": [
+        "inno-idea-generation"
+      ],
       "analysis": [
         "aris-novelty-check"
       ]
@@ -57,6 +60,7 @@
       ],
       "analysis": [
         "nature-ref-verifier",
+        "inno-reference-audit",
         "nature-reviewer"
       ]
     }
@@ -71,7 +75,8 @@
         "nature-paper2ppt"
       ],
       "rendering": [
-        "nature-paper2ppt"
+        "nature-paper2ppt",
+        "aris-paper-poster"
       ],
       "delivery": [
         "nature-paper2word",

@@ -51,6 +51,7 @@ const DEFAULT_STAGE_SKILL_MAP = {
     ideation: {
         base: ['inno-pipeline-planner', 'academic-research-suite', 'grilling'],
         byTaskType: {
+            exploration: ['inno-idea-generation'],
             analysis: ['aris-novelty-check'],
         },
     },
@@ -65,14 +66,14 @@ const DEFAULT_STAGE_SKILL_MAP = {
         base: ['transport-paper-writing', 'nature-writing', 'transport-academic-english'],
         byTaskType: {
             writing: ['nature-polishing', 'humanizer', 'nature-figure'],
-            analysis: ['nature-ref-verifier', 'nature-reviewer'],
+            analysis: ['nature-ref-verifier', 'inno-reference-audit', 'nature-reviewer'],
         },
     },
     promotion: {
         base: ['nature-response', 'academic-research-suite'],
         byTaskType: {
             scripting: ['nature-paper2ppt'],
-            rendering: ['nature-paper2ppt'],
+            rendering: ['nature-paper2ppt', 'aris-paper-poster'],
             delivery: ['nature-paper2word', 'transport-paper-writing'],
         },
     },
