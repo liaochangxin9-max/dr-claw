@@ -885,6 +885,24 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, onStartTask, pr
     }
   }, [editingTaskId, editForm, projectName, onTaskUpdated, t]);
 
+  // The board had no way to mark a task done by hand; status lives in tasks.json.
+  const handleStatusChange = useCallback(async (task, nextStatus) => {
+    if (!projectName || !nextStatus || nextStatus === task.status) return;
+    setTaskError(null);
+    try {
+      const response = await api.taskmaster.updateTask(
+        encodeURIComponent(projectName),
+        String(task.id),
+        { status: nextStatus },
+      );
+      if (!response.ok) throw new Error('task');
+      if (onTaskUpdated) onTaskUpdated();
+    } catch (e) {
+      console.error('Failed to update task status:', e);
+      setTaskError(t('messages.operationFailed'));
+    }
+  }, [projectName, onTaskUpdated, t]);
+
   const handleAddTask = useCallback(async () => {
     if (!addForm.title.trim() || !projectName || !addingToStage) return;
     setAddingTask(true);
@@ -1224,7 +1242,20 @@ function TaskPipelineBoard({ tasks, isLoading, onNavigateToChat, onStartTask, pr
                                 {!isEditing && (
                                   <div className="col-start-2 flex flex-wrap items-start gap-2 lg:col-start-3 lg:flex-col lg:items-end">
                                     <div className="flex items-center gap-1">
-                                      <span className={`text-xs px-1.5 py-0.5 rounded ${statusMeta.className}`}>{t(`researchLabTaskBoard.states.${task.status}`, { defaultValue: statusMeta.label })}</span>
+                                      <select
+                                        value={TASK_STATUS_META[task.status] ? task.status : 'pending'}
+                                        onChange={(e) => { e.stopPropagation(); void handleStatusChange(task, e.target.value); }}
+                                        onClick={(e) => e.stopPropagation()}
+                                        aria-label={t('researchLabTaskBoard.changeStatus')}
+                                        title={t('researchLabTaskBoard.changeStatus')}
+                                        className={`cursor-pointer appearance-none rounded border-0 px-1.5 py-0.5 text-xs focus:outline-none focus:ring-2 focus:ring-ring ${statusMeta.className}`}
+                                      >
+                                        {Object.keys(TASK_STATUS_META).map((statusKey) => (
+                                          <option key={statusKey} value={statusKey}>
+                                            {t(`researchLabTaskBoard.states.${statusKey}`, { defaultValue: TASK_STATUS_META[statusKey].label })}
+                                          </option>
+                                        ))}
+                                      </select>
                                       {t3Enabled && !compact && projectName && task.status !== 'done' && (
                                         <Button
                                           variant="outline"

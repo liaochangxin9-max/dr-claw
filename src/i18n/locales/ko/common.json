@@ -62,6 +62,7 @@
     "addTask": "작업 추가",
     "deleteTitle": "작업 삭제",
     "deleteConfirm": "{{title}}을 삭제할까요? 이 작업은 되돌릴 수 없습니다.",
+    "changeStatus": "작업 상태 변경",
     "states": {
       "pending": "대기 중",
       "in-progress": "진행 중",
