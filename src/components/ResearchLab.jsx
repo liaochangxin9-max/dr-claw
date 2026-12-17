@@ -2946,15 +2946,7 @@ function ResearchLab({ selectedProject, onNavigateToChat, compact = false, onFil
                       {(onStartTask || onNavigateToChat) && (
                         <button
                           type="button"
-                          onClick={() => {
-                            // Legacy tasks store prompt at top level; newer ones nest it under guidance
-                            const prompt = nextTask.nextActionPrompt || nextTask.guidance?.nextActionPrompt || '';
-                            if (onStartTask) {
-                              onStartTask(prompt, nextTask);
-                            } else if (onNavigateToChat) {
-                              onNavigateToChat();
-                            }
-                          }}
+                          onClick={() => launchBoardTask(nextTask, { onStartTask, onNavigateToChat })}
                           className={`relative inline-flex items-center gap-2 overflow-hidden rounded-full font-semibold text-primary-foreground  transition-colors duration-300   bg-primary       ${compact ? 'mt-3 px-4 py-2 text-xs' : 'mt-4 px-5 py-2.5 text-sm'}`}
                         >
                           {/* Shine sweep animation */}

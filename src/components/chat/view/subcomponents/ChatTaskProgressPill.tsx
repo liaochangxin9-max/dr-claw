@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, ListChecks, Play, Target } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useTaskMaster } from '../../../../contexts/TaskMasterContext';
+import { buildTaskChatPrompt } from '../../../research-lab/boardTaskLaunch';
 
 type TaskItem = {
   id?: string | number;
@@ -131,7 +132,7 @@ export default function ChatTaskProgressPill({
 
         {nextTask && (
           <button
-            onClick={() => onStartTask?.(actionPrompt, nextTask)}
+            onClick={() => onStartTask?.(buildTaskChatPrompt(actionPrompt || '', nextTask), nextTask)}
             className="inline-flex h-8 items-center gap-1 rounded-md bg-cyan-600 px-2.5 text-xs font-medium text-white transition-colors hover:bg-cyan-500"
           >
             <Play className="h-3 w-3" />
