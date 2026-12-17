@@ -62,6 +62,7 @@
     "addTask": "Add task",
     "deleteTitle": "Delete task",
     "deleteConfirm": "Delete {{title}}? This cannot be undone.",
+    "changeStatus": "Change task status",
     "states": {
       "pending": "Pending",
       "in-progress": "In progress",

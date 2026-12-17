@@ -62,6 +62,7 @@
     "addTask": "添加任务",
     "deleteTitle": "删除任务",
     "deleteConfirm": "删除 {{title}}？此操作无法撤销。",
+    "changeStatus": "修改任务状态",
     "states": {
       "pending": "待开始",
       "in-progress": "进行中",
